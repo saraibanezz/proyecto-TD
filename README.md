@@ -193,7 +193,7 @@ Sorted by **validation** macro F1, which is the criterion used to choose the bes
 | Model | Val macro F1 | Test accuracy | **Test macro F1** | 95 % CI (test) |
 |---|---|---|---|---|
 | **LogReg + TF-IDF** | 0.391 | 0.500 | **0.383** | [0.360, 0.408] |
-| Fine-tuned BERT ¹ | 0.360 | 0.581 | 0.369 | [0.353, 0.392] |
+| Fine-tuned BERT  | 0.360 | 0.581 | 0.369 | [0.353, 0.392] |
 | MLP + TF-IDF | 0.351 | 0.489 | 0.331 | [0.313, 0.356] |
 | MLP + Word2Vec | 0.315 | 0.473 | 0.321 | [0.301, 0.345] |
 | MLP + frozen BERT | 0.307 | 0.441 | 0.294 | [0.275, 0.316] |
@@ -201,9 +201,7 @@ Sorted by **validation** macro F1, which is the criterion used to choose the bes
 | LogReg + Word2Vec | 0.298 | 0.452 | 0.297 | [0.281, 0.318] |
 | Majority class (baseline) | 0.005 | 0.108 | 0.005 | [0.005, 0.005] |
 
-¹ Run on a Google Colab T4 GPU. In the local CPU-only run the notebook loads its saved predictions
-(`results/preds/L2_finetuned_bert*.npy`). Validation macro F1 per epoch: 0.273 → 0.332 → **0.360**;
-epoch 3 is kept.
+
 
 ![Model comparison](figures/model_comparison.png)
 
