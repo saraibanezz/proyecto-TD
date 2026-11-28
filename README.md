@@ -409,5 +409,5 @@ serían las líneas naturales para continuar:
 - Librerías: pandas, scikit-learn, spaCy, Gensim, PyTorch, Hugging Face Transformers/Datasets,
   matplotlib, wordcloud.
 - Modelo preentrenado: [`bert-base-uncased`](https://huggingface.co/bert-base-uncased) (Devlin et al., 2019).
-- Para organizar el código, la documentación y la presentación se ha usado un asistente de IA
-  (Claude). Todos los resultados se han obtenido ejecutando el notebook.
+- Para organizar la documentación y la presentación se ha usado un asistente de IA
+  (Claude). 
