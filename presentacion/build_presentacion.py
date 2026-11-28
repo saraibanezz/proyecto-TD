@@ -1,8 +1,9 @@
-"""Genera presentacion/ProyectoTD.pptx a partir de los resultados guardados por ProyectoTD.ipynb.
+"""Builds presentacion/ProyectoTD.pptx from the results saved by ProyectoTD.ipynb.
 
-Uso (desde la raíz del repositorio, después de ejecutar el notebook):
+Usage (from the repository root, after running the notebook):
     python presentacion/build_presentacion.py
 """
+import ast
 import os
 import numpy as np
 import pandas as pd
@@ -14,6 +15,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION
+from pptx.oxml.ns import qn
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +24,7 @@ RES = os.path.join(ROOT, "results")
 ART = os.path.join(ROOT, "artifacts")
 OUT = os.path.join(ROOT, "presentacion", "ProyectoTD.pptx")
 
-# ---------------- paleta (azul UE + oro) y tipografía ----------------
+# ---------------- palette (EU blue + gold) and fonts ----------------
 NAVY = RGBColor(0x14, 0x23, 0x4B)
 NAVY2 = RGBColor(0x2C, 0x3E, 0x6E)
 GOLD = RGBColor(0xF2, 0xB7, 0x05)
@@ -33,13 +35,13 @@ WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 HEAD, BODY = "Cambria", "Calibri"
 W, H = 13.333, 7.5
 
-# ---------------- datos ----------------
+# ---------------- data ----------------
 res = pd.read_csv(os.path.join(RES, "results.csv"))
 r2 = res[res.level == "L2"].set_index("model")
 r1 = res[res.level == "L1"].set_index("model")
-NICE = {"logreg_tfidf": "LogReg + TF-IDF", "logreg_w2v": "LogReg + Word2Vec", "logreg_bert": "LogReg + BERT congelado",
-        "mlp_tfidf": "MLP + TF-IDF", "mlp_w2v": "MLP + Word2Vec", "mlp_bert": "MLP + BERT congelado",
-        "finetuned_bert": "BERT fine-tuning", "majority": "Clase mayoritaria"}
+NICE = {"logreg_tfidf": "LogReg + TF-IDF", "logreg_w2v": "LogReg + Word2Vec", "logreg_bert": "LogReg + frozen BERT",
+        "mlp_tfidf": "MLP + TF-IDF", "mlp_w2v": "MLP + Word2Vec", "mlp_bert": "MLP + frozen BERT",
+        "finetuned_bert": "Fine-tuned BERT", "majority": "Majority class"}
 
 test = pd.read_pickle(os.path.join(ART, "test.pkl"))
 train = pd.read_pickle(os.path.join(ART, "train.pkl"))
@@ -63,7 +65,6 @@ def paired(a, b, n=1000, seed=42):
     return np.mean(d), *np.percentile(d, [2.5, 97.5])
 
 
-import ast
 voc = pd.read_excel(os.path.join(ROOT, "H2020", "SciVocCodes.xlsx")).dropna(subset=["code"])
 path = dict(zip(voc["code"].astype(int), voc["full_path"].str.strip("/").str.split("/")))
 all_l2 = test["euroSciVocCode"].apply(
@@ -83,7 +84,6 @@ def err_stats(m):
 best = r2.drop(index="majority").sort_values("val_macroF1", ascending=False).index[0]
 has_ft = "finetuned_bert" in r2.index
 E_best = err_stats(best)
-E_ft = err_stats("finetuned_bert") if has_ft else None
 pairs = {m: paired(best, m) for m in r2.index if m not in ("majority", best)}
 p_cls = train["label_l2"].value_counts(normalize=True)
 rand_sib = np.mean([sum(p_cls[c2] for c2 in classes_l2 if c2 != c and l2_to_l1[c2] == l2_to_l1[c]) / (1 - p_cls[c])
@@ -91,14 +91,14 @@ rand_sib = np.mean([sum(p_cls[c2] for c2 in classes_l2 if c2 != c and l2_to_l1[c
 
 
 def fmt(x, d=3):
-    return f"{x:.{d}f}".replace(".", ",")
+    return f"{x:.{d}f}"
 
 
 def pct(x, d=0):
-    return f"{100 * x:.{d}f}".replace(".", ",") + " %"
+    return f"{100 * x:.{d}f}%"
 
 
-# ---------------- helpers de dibujo ----------------
+# ---------------- drawing helpers ----------------
 prs = Presentation()
 prs.slide_width, prs.slide_height = Inches(W), Inches(H)
 BLANK = prs.slide_layouts[6]
@@ -112,7 +112,7 @@ def bg(slide, color):
 
 def text(slide, x, y, w, h, runs, size=16, color=INK, font=BODY, bold=False, align=PP_ALIGN.LEFT,
          anchor=MSO_ANCHOR.TOP, name=None, space_after=6):
-    """runs: str, o lista de párrafos; cada párrafo es str o lista de (texto, {opciones})."""
+    """runs: a str, or a list of paragraphs; each paragraph is a str or a list of (text, {options})."""
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     if name:
         tb.name = name
@@ -137,10 +137,18 @@ def text(slide, x, y, w, h, runs, size=16, color=INK, font=BODY, bold=False, ali
     return tb
 
 
+def bulletize(tb):
+    for p in tb.text_frame.paragraphs:
+        pPr = p._p.get_or_add_pPr()
+        pPr.set("marL", str(Emu(Inches(0.22))))
+        pPr.set("indent", str(-Emu(Inches(0.22))))
+        pPr.append(pPr.makeelement(qn("a:buChar"), {"char": "•"}))
+
+
 def title(slide, t, sub=None, dark=False):
-    text(slide, 0.6, 0.45, 12.1, 0.8, t, size=34, font=HEAD, bold=True, color=WHITE if dark else NAVY, name="Título")
+    text(slide, 0.6, 0.45, 12.1, 0.8, t, size=34, font=HEAD, bold=True, color=WHITE if dark else NAVY, name="Title")
     if sub:
-        text(slide, 0.6, 1.25, 12.1, 0.5, sub, size=16, color=GOLD if dark else MUTED, name="Subtítulo")
+        text(slide, 0.6, 1.25, 12.1, 0.5, sub, size=16, color=GOLD if dark else MUTED, name="Subtitle")
 
 
 def card(slide, x, y, w, h, fill=LIGHT, name=None):
@@ -193,10 +201,9 @@ def notes(slide, t):
 
 
 def footer(slide, n, dark=False):
-    text(slide, 0.6, 7.0, 8, 0.3, "Proyecto TD · Clasificación temática de proyectos H2020", size=10,
-         color=MUTED if not dark else RGBColor(0xA9, 0xB3, 0xCC))
-    text(slide, 11.7, 7.0, 1.0, 0.3, str(n), size=10, align=PP_ALIGN.RIGHT,
-         color=MUTED if not dark else RGBColor(0xA9, 0xB3, 0xCC))
+    c = RGBColor(0xA9, 0xB3, 0xCC) if dark else MUTED
+    text(slide, 0.6, 7.0, 8, 0.3, "Proyecto TD · Thematic classification of H2020 projects", size=10, color=c)
+    text(slide, 11.7, 7.0, 1.0, 0.3, str(n), size=10, align=PP_ALIGN.RIGHT, color=c)
 
 
 def style_chart(chart, legend=False):
@@ -221,100 +228,98 @@ def style_chart(chart, legend=False):
 
 
 n = 0
-# =============== 1. Portada ===============
+# =============== 1. Title ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, NAVY)
-for i in range(12):  # círculo de estrellas (motivo UE)
+for i in range(12):  # ring of stars (EU motif)
     a = 2 * np.pi * i / 12
     st = s.shapes.add_shape(MSO_SHAPE.STAR_5_POINT, Inches(10.2 + 1.5 * np.cos(a) - 0.15),
                             Inches(3.4 + 1.5 * np.sin(a) - 0.15), Inches(0.3), Inches(0.3))
     st.fill.solid(); st.fill.fore_color.rgb = GOLD; st.line.fill.background(); st.shadow.inherit = False
-    st.name = f"Estrella {i + 1}"
-text(s, 0.8, 2.0, 7.8, 1.9, "¿De qué trata este proyecto de investigación?", size=44, font=HEAD, bold=True, color=WHITE)
-text(s, 0.8, 4.05, 7.8, 0.9, "Clasificación temática de 31.951 proyectos Horizonte 2020 a partir de su resumen",
+    st.name = f"Star {i + 1}"
+text(s, 0.8, 2.0, 7.8, 1.9, "What is this research project about?", size=44, font=HEAD, bold=True, color=WHITE)
+text(s, 0.8, 4.05, 7.8, 0.9, "Thematic classification of 31,951 Horizon 2020 projects from their abstract",
      size=20, color=GOLD)
-text(s, 0.8, 5.6, 7.8, 0.8, ["Proyecto final · Tratamiento de Datos", "Máster en Ingeniería de Telecomunicación"],
+text(s, 0.8, 5.6, 7.8, 0.8, ["Final project · Data Processing", "Master in Telecommunication Engineering"],
      size=14, color=RGBColor(0xC9, 0xD1, 0xE6), space_after=2)
-notes(s, "Presentamos el proyecto final de Tratamiento de Datos. La pregunta es sencilla: si leemos solo el resumen "
-         "de un proyecto europeo de investigación, ¿podemos saber de qué área científica es? Vamos a contar qué datos "
-         "usamos, cómo planteamos el problema, qué representaciones y modelos comparamos, qué sale y, sobre todo, cómo "
-         "interpretamos los resultados.")
+notes(s, "This is our final project for Data Processing. The question is simple: if we only read the abstract of a "
+         "European research project, can we tell which scientific area it belongs to? We will go through the data we "
+         "used, how we set up the problem, which representations and models we compared, what we found and, above all, "
+         "how we interpret the results.")
 
-# =============== 2. El problema ===============
+# =============== 2. The problem ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "Un problema multiclase con una etiqueta a medias",
-      "Objetivo: predecir la categoría EuroSciVoc de nivel 2 a partir del resumen")
-# árbol de la jerarquía
-levels = [("Nivel 1", "natural sciences", NAVY, WHITE), ("Nivel 2  ·  objetivo", "physical sciences", GOLD, NAVY),
-          ("Nivel 3", "optics", LIGHT, INK), ("Nivel 4", "laser physics", LIGHT, INK)]
+title(s, "A multi-class problem with an imperfect label",
+      "Goal: predict the level-2 EuroSciVoc category from the abstract")
+levels = [("Level 1", "natural sciences", NAVY, WHITE), ("Level 2  ·  target", "physical sciences", GOLD, NAVY),
+          ("Level 3", "optics", LIGHT, INK), ("Level 4", "laser physics", LIGHT, INK)]
 for i, (lv, lab, fill, col) in enumerate(levels):
     y = 2.05 + i * 1.12
     x = 0.8 + i * 0.45
-    c = card(s, x, y, 4.3, 0.85, fill=fill, name=f"Nivel {i + 1}")
+    card(s, x, y, 4.3, 0.85, fill=fill, name=f"Level {i + 1}")
     text(s, x + 0.25, y + 0.1, 3.9, 0.3, lv, size=11, color=col if fill != LIGHT else MUTED, bold=True)
     text(s, x + 0.25, y + 0.4, 3.9, 0.4, lab, size=17, color=col, font=HEAD, bold=True)
-text(s, 0.8, 6.45, 5.5, 0.4, "Ejemplo: un código se «sube» por el árbol hasta su antepasado de nivel 2",
+text(s, 0.8, 6.45, 5.5, 0.4, "Example: a code is walked up the tree to its level-2 ancestor",
      size=12, color=MUTED)
-# reglas
-rules = [("1", "Un código → su nivel 2", "Cada término EuroSciVoc se sube por la jerarquía; si no llega a nivel 2, se descarta."),
-         ("2", "Una etiqueta por proyecto", "Nos quedamos con el primer código válido. El problema multietiqueta queda fuera."),
-         ("3", "La etiqueta es ambigua", "Solo ~32 % de los proyectos tiene todos sus códigos en la misma área de nivel 2: hay un techo.")]
+rules = [("1", "One code → its level 2", "Each EuroSciVoc term is walked up the hierarchy; if it does not reach level 2, it is discarded."),
+         ("2", "One label per project", "We keep the first valid code. The multi-label problem is left out."),
+         ("3", "The label is ambiguous", "Only ~32% of projects have all their codes in the same level-2 area: there is a ceiling.")]
 for i, (k, h, b) in enumerate(rules):
     y = 2.05 + i * 1.5
     badge(s, 6.9, y, k)
     text(s, 7.65, y - 0.02, 5.1, 0.4, h, size=20, font=HEAD, bold=True, color=NAVY)
     text(s, 7.65, y + 0.45, 5.1, 0.9, b, size=15, color=INK)
 footer(s, n)
-notes(s, "Las categorías vienen de EuroSciVoc, una taxonomía jerárquica. El enunciado fija el problema: predecimos el "
-         "nivel 2, subiendo cada código por el árbol, y nos quedamos con una sola etiqueta por proyecto, la primera válida. "
-         "Esto es una simplificación: la mayoría de proyectos tiene códigos en varias áreas, así que parte de lo que "
-         "contaremos como error es en realidad ambigüedad de la etiqueta. Por eso no perseguimos un acierto del 100 %.")
+notes(s, "The categories come from EuroSciVoc, a hierarchical taxonomy. The assignment fixes the problem: we predict "
+         "level 2, walking each code up the tree, and we keep a single label per project, the first valid one. This is "
+         "a simplification: most projects have codes in several areas, so part of what we will count as an error is "
+         "actually ambiguity of the label. That is why we do not chase 100% accuracy.")
 
-# =============== 3. Los datos ===============
+# =============== 3. The data ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
 maj = train["label_l2"].value_counts()
-title(s, "31.951 proyectos, 39 clases y un desbalanceo extremo", "CORDIS · H2020 · projects.xlsx + SciVocCodes.xlsx")
-stats_ = [("35.378", "proyectos en el dataset"), ("90,31 %", "conservados con etiqueta válida (control OK)"),
-          ("39 / 6", "clases de nivel 2 / nivel 1"), (f"{round(maj.max() / maj.min())}:1", "clase mayor / menor en train")]
+title(s, "31,951 projects, 39 classes and extreme imbalance", "CORDIS · H2020 · projects.xlsx + SciVocCodes.xlsx")
+stats_ = [("35,378", "projects in the dataset"), ("90.31%", "kept with a valid label (control OK)"),
+          ("39 / 6", "level-2 / level-1 classes"), (f"{round(maj.max() / maj.min())}:1", "largest / smallest class in train")]
 for i, (b, sm) in enumerate(stats_):
     stat(s, 0.6, 1.95 + i * 1.22, 3.6, b, sm, size=36)
 picture(s, "class_distribution.png", 4.5, 1.85, 8.3, 5.0)
 footer(s, n)
-notes(s, "El dataset tiene 35.378 proyectos. Tras construir la etiqueta conservamos el 90,31 %, que coincide con el punto "
-         "de control del enunciado. Quedan 39 clases de nivel 2 y 6 de nivel 1. El desbalanceo es enorme: biological "
-         "sciences tiene unos 3.500 proyectos y other medical sciences solo 9. Un clasificador que siempre dice la clase "
-         f"mayoritaria tiene un F1 macro de {fmt(r2.loc['majority', 'test_macroF1'])}: esa es la referencia que hay que batir.")
+notes(s, "The dataset has 35,378 projects. After building the label we keep 90.31%, which matches the control point in "
+         "the assignment. That leaves 39 level-2 classes and 6 level-1 classes. The imbalance is huge: biological "
+         "sciences has about 3,500 projects and other medical sciences only 9. A classifier that always answers the "
+         f"majority class has a macro F1 of {fmt(r2.loc['majority', 'test_macroF1'])}: that is the reference to beat.")
 
-# =============== 4. Exploratorio ===============
+# =============== 4. Exploratory analysis ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "Resúmenes homogéneos, vocabulario con relleno", "Análisis exploratorio")
+title(s, "Uniform abstracts, a vocabulary full of filler", "Exploratory analysis")
 picture(s, "summary_length.png", 0.5, 1.9, 4.0, 2.7)
 picture(s, "projects_per_country.png", 4.65, 1.9, 4.0, 2.7)
 picture(s, "wordcloud.png", 8.8, 1.9, 4.0, 2.7)
-caps = [("~265 palabras", "por resumen de media, con una distribución muy estrecha"),
-        ("UK, ES, DE, FR, IT", "coordinan la mayoría; 57 países en total"),
-        ("project, new, research", "son las palabras más frecuentes: no discriminan → max_df=0,5")]
+caps = [("~265 words", "per abstract on average, with a very narrow distribution"),
+        ("UK, ES, DE, FR, IT", "coordinate most projects; 57 countries in total"),
+        ("project, new, research", "are the most frequent words: they do not discriminate → max_df=0.5")]
 for i, (b, sm) in enumerate(caps):
     x = 0.6 + i * 4.15
     text(s, x, 4.85, 3.9, 0.45, b, size=20, font=HEAD, bold=True, color=NAVY)
     text(s, x, 5.35, 3.9, 0.9, sm, size=14, color=INK)
 footer(s, n)
-notes(s, "Algunas observaciones del exploratorio que condicionan decisiones. Los resúmenes tienen una longitud muy "
-         "parecida, unas 265 palabras, así que la longitud no es un problema para BERT: solo el 0,09 % supera los 512 tokens. "
-         "La nube de palabras está dominada por palabras de relleno del propio corpus, como project o research; por eso en "
-         "TF-IDF eliminamos los términos que salen en más de la mitad de los documentos. Por clase sí aparecen palabras "
-         "características: cell y dna en biología, software en informática, legal y rights en derecho.")
+notes(s, "A few observations from the exploratory analysis that shape our decisions. Abstracts have very similar "
+         "lengths, about 265 words, so length is not a problem for BERT: only 0.09% exceed 512 tokens. The word cloud "
+         "is dominated by filler words from the corpus itself, such as project or research; that is why TF-IDF drops "
+         "terms that appear in more than half of the documents. Per class, characteristic words do appear: cell and dna "
+         "in biology, software in computer science, legal and rights in law.")
 
-# =============== 5. Protocolo ===============
+# =============== 5. Protocol ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "El test se mira una sola vez", "Protocolo de validación")
-parts = [("Train", "22.365 · 70 %", "Ajusta vocabulario, IDF, Word2Vec, escaladores y modelos", NAVY, WHITE, 6.2),
-         ("Validación", "4.793 · 15 %", "Elige hiperparámetros y la mejor época (F1 macro)", NAVY2, WHITE, 3.0),
-         ("Test", "4.793 · 15 %", "Una evaluación final por modelo", GOLD, NAVY, 3.0)]
+title(s, "The test set is looked at only once", "Validation protocol")
+parts = [("Train", "22,365 · 70%", "Fits vocabulary, IDF, Word2Vec, scalers and models", NAVY, WHITE, 6.2),
+         ("Validation", "4,793 · 15%", "Chooses hyperparameters and the best epoch (macro F1)", NAVY2, WHITE, 3.0),
+         ("Test", "4,793 · 15%", "One final evaluation per model", GOLD, NAVY, 3.0)]
 x = 0.6
 for nm, sz, desc, fill, col, w in parts:
     card(s, x, 1.95, w, 1.55, fill=fill, name=nm)
@@ -322,10 +327,10 @@ for nm, sz, desc, fill, col, w in parts:
     text(s, x + 0.25, 2.55, w - 0.5, 0.35, sz, size=14, bold=True, color=col)
     text(s, x + 0.25, 2.9, w - 0.5, 0.55, desc, size=13, color=col)
     x += w + 0.1
-checks = [("Partición estratificada", "por la etiqueta de nivel 2 y con semilla fija (42): reproducible"),
-          ("Nada se ajusta fuera de train", "vectorizador, embeddings y escaladores se aplican después a val/test"),
-          ("F1 macro como métrica principal", "con 404:1 de desbalanceo, la accuracy esconde las clases pequeñas"),
-          ("IC 95 % por bootstrap", "y bootstrap emparejado para decidir si dos modelos son realmente distintos")]
+checks = [("Stratified split", "by the level-2 label and with a fixed seed (42): reproducible"),
+          ("Nothing is fitted outside train", "vectorizer, embeddings and scalers are then applied to val/test"),
+          ("Macro F1 as the main metric", "with a 404:1 imbalance, accuracy hides the small classes"),
+          ("95% CI by bootstrap", "and paired bootstrap to decide whether two models really differ")]
 for i, (h, b) in enumerate(checks):
     col_x = 0.6 + (i % 2) * 6.2
     y = 4.0 + (i // 2) * 1.35
@@ -333,50 +338,43 @@ for i, (h, b) in enumerate(checks):
     text(s, col_x + 0.7, y - 0.02, 5.3, 0.4, h, size=18, font=HEAD, bold=True, color=NAVY)
     text(s, col_x + 0.7, y + 0.42, 5.3, 0.8, b, size=14, color=INK)
 footer(s, n)
-notes(s, "Lo que más se valora es la corrección metodológica, así que lo explicamos con cuidado. Partición estratificada "
-         "70/15/15 con semilla fija. Todo lo que se estima a partir de datos, como el vocabulario, el IDF, Word2Vec o los "
-         "escaladores, se ajusta solo con train. Los hiperparámetros se eligen con el F1 macro en validación y el test se "
-         "usa una vez al final. Usamos F1 macro porque todas las clases pesan igual, e intervalos de confianza por bootstrap: "
-         "con unos 4.800 proyectos de test, diferencias de F1 macro menores de unos 0,02 no significan nada.")
+notes(s, "What is graded most is methodological correctness, so we explain it carefully. A 70/15/15 split, stratified, "
+         "with a fixed seed. Everything estimated from the data, such as the vocabulary, the IDF, Word2Vec or the "
+         "scalers, is fitted on train only. Hyperparameters are chosen with the validation macro F1 and the test set is "
+         "used once at the end. We use macro F1 because every class weighs the same, and bootstrap confidence intervals: "
+         "with about 4,800 test projects, macro-F1 differences smaller than about 0.02 mean nothing.")
 
-# =============== 6. Representaciones ===============
+# =============== 6. Representations ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "Tres formas de convertir un resumen en un vector", "Representaciones, ajustadas solo con train")
-reps = [("TF-IDF", "17.052 dimensiones, dispersa",
-         ["spaCy: lemas, minúsculas, sin stopwords", "min_df = 5, max_df = 0,5, sublinear_tf", "Unigramas: los bigramas empatan en validación"]),
-        ("Word2Vec", "200 dimensiones, densa",
-         ["Entrenado en nuestro corpus (skip-gram)", "Media de los vectores de las palabras", "OOV ignoradas: ~3 % de las palabras"]),
-        ("BERT congelado", "768 dimensiones, densa",
-         ["bert-base-uncased, texto original", "Mean pooling con attention mask", "Truncado a 512 tokens: afecta al 0,09 %"])]
+title(s, "Three ways to turn an abstract into a vector", "Representations, fitted on train only")
+reps = [("TF-IDF", "17,052 dimensions, sparse",
+         ["spaCy: lemmas, lowercase, no stopwords", "min_df = 5, max_df = 0.5, sublinear_tf", "Unigrams: bigrams tie on validation"]),
+        ("Word2Vec", "200 dimensions, dense",
+         ["Trained on our corpus (skip-gram)", "Mean of the word vectors", "OOV ignored: ~3% of the words"]),
+        ("Frozen BERT", "768 dimensions, dense",
+         ["bert-base-uncased, original text", "Mean pooling with attention mask", "Truncated to 512 tokens: affects 0.09%"])]
 for i, (h, sub, bullets) in enumerate(reps):
     x = 0.6 + i * 4.1
     card(s, x, 1.95, 3.9, 3.75, name=h)
     badge(s, x + 0.3, 2.25, str(i + 1))
     text(s, x + 1.0, 2.22, 2.7, 0.45, h, size=22, font=HEAD, bold=True, color=NAVY)
     text(s, x + 1.0, 2.68, 2.7, 0.35, sub, size=13, color=MUTED)
-    tb = text(s, x + 0.3, 3.35, 3.35, 3.1, bullets, size=15, color=INK, space_after=10)
-    for p in tb.text_frame.paragraphs:
-        pPr = p._p.get_or_add_pPr()
-        pPr.set("marL", str(Emu(Inches(0.22))))
-        pPr.set("indent", str(-Emu(Inches(0.22))))
-        from pptx.oxml.ns import qn
-        bu = pPr.makeelement(qn("a:buChar"), {"char": "•"})
-        pPr.append(bu)
+    bulletize(text(s, x + 0.3, 3.35, 3.35, 2.2, bullets, size=15, color=INK, space_after=10))
 footer(s, n)
-notes(s, "Comparamos tres representaciones. TF-IDF sobre el texto lematizado con spaCy, quitando términos muy raros y muy "
-         "frecuentes; probamos bigramas y no mejoraban en validación, así que nos quedamos con unigramas. Word2Vec lo "
-         "entrenamos con nuestro propio corpus para que los términos técnicos tengan vector; el documento es la media de "
-         "sus palabras y las desconocidas se ignoran. Y BERT congelado: le pasamos el texto original, promediamos los "
-         "vectores de todos los tokens y truncamos a 512, que casi no afecta porque los resúmenes son cortos.")
+notes(s, "We compare three representations. TF-IDF on the text lemmatized with spaCy, removing very rare and very "
+         "frequent terms; we tried bigrams and they did not improve on validation, so we kept unigrams. Word2Vec is "
+         "trained on our own corpus so technical terms get a vector; the document is the mean of its words and unknown "
+         "words are ignored. And frozen BERT: we feed it the original text, average the vectors of all tokens and "
+         "truncate to 512, which barely matters because the abstracts are short.")
 
-# =============== 7. Modelos ===============
+# =============== 7. Models ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "Dos clasificadores y un BERT reentrenado", "Modelos e hiperparámetros elegidos en validación")
-mods = [("Regresión logística", "scikit-learn", "C ∈ {0,01 … 100} × class_weight\n10 combinaciones por representación"),
-        ("MLP", "PyTorch", "Capa oculta {256, 512} × dropout {0,2; 0,5}\nAdam + early stopping (paciencia 4)"),
-        ("BERT fine-tuning", "Hugging Face · GPU T4", "lr 2e-5 · 3 épocas · warmup 10 %\nMejor época según F1 macro de validación")]
+title(s, "Two classifiers and a retrained BERT", "Models and hyperparameters chosen on validation")
+mods = [("Logistic regression", "scikit-learn", "C ∈ {0.01 … 100} × class_weight\n10 combinations per representation"),
+        ("MLP", "PyTorch", "Hidden layer {256, 512} × dropout {0.2, 0.5}\nAdam + early stopping (patience 4)"),
+        ("Fine-tuned BERT", "Hugging Face · T4 GPU", "lr 2e-5 · 3 epochs · 10% warmup\nBest epoch by validation macro F1")]
 for i, (h, sub, b) in enumerate(mods):
     y = 1.95 + i * 1.6
     card(s, 0.6, y, 5.0, 1.45, name=h)
@@ -386,22 +384,23 @@ for i, (h, sub, b) in enumerate(mods):
 picture(s, "logreg_validation_curves.png", 5.9, 1.95, 6.9, 2.3)
 picture(s, "mlp_learning_curves.png", 5.9, 4.35, 6.9, 2.4)
 footer(s, n)
-notes(s, "Sobre cada representación entrenamos una regresión logística y una red neuronal sencilla en PyTorch. Las curvas "
-         "de arriba son el F1 macro en validación frente a la regularización: en las tres representaciones gana "
-         "class_weight balanced, lo esperable si optimizamos F1 macro. Las de abajo son las curvas de aprendizaje del "
-         "MLP: la pérdida de train sigue bajando pero el F1 de validación se estanca pronto, y el early stopping corta ahí. "
-         "Por último, ajustamos BERT completo para la tarea en una GPU de Colab, para comparar el BERT congelado con el reentrenado.")
+notes(s, "On each representation we train a logistic regression and a simple PyTorch neural network. The top curves are "
+         "the validation macro F1 against regularization: with TF-IDF the choice matters a lot, and balanced class "
+         "weights help; with the dense representations the curves are almost flat, so the limit is the representation. "
+         "The bottom curves are the MLP learning curves: the training loss keeps going down but the validation F1 levels "
+         "off early, and early stopping cuts there. Finally, we fine-tuned the whole BERT for the task on a Colab GPU, "
+         "to compare frozen and retrained BERT.")
 
-# =============== 8. Resultados nivel 2 ===============
+# =============== 8. Level-2 results ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
 order = r2.drop(index="majority").sort_values("test_macroF1", ascending=True)
-title(s, "El modelo más simple empata con el más caro", "F1 macro en test · nivel 2 (39 clases)")
+title(s, "The simplest model ties with the most expensive one", "Test macro F1 · level 2 (39 classes)")
 cd = CategoryChartData()
 cd.categories = [NICE[m] for m in order.index]
-cd.add_series("F1 macro (test)", [round(v, 3) for v in order["test_macroF1"]])
+cd.add_series("Macro F1 (test)", [round(v, 3) for v in order["test_macroF1"]])
 gf = s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, Inches(0.5), Inches(1.85), Inches(7.6), Inches(5.0), cd)
-gf.name = "Gráfico F1 nivel 2"
+gf.name = "Level-2 F1 chart"
 ch = gf.chart
 style_chart(ch)
 ch.value_axis.maximum_scale = 0.45
@@ -421,61 +420,63 @@ for i, m in enumerate(order.index):
     pt.format.fill.solid()
     pt.format.fill.fore_color.rgb = GOLD if m in (best, "finetuned_bert") else RGBColor(0x9A, 0xA6, 0xC0)
 txt = [[(f"{fmt(r2.loc[best, 'test_macroF1'])}", {"size": 40, "bold": True, "font": HEAD, "color": NAVY})],
-       [(f"{NICE[best]}: mejor en validación", {"size": 15, "color": MUTED})]]
+       [(f"{NICE[best]}: best on validation", {"size": 15, "color": MUTED})]]
 text(s, 8.5, 1.95, 4.3, 1.4, txt, space_after=2)
 if has_ft:
     d, lo, hi = pairs["finetuned_bert"]
     text(s, 8.5, 3.35, 4.3, 1.5,
-         [[("vs. BERT fine-tuning: ", {"bold": True, "color": NAVY}), (f"{'+' if d >= 0 else ''}{fmt(d)} ", {}),
-           (f"[IC95 {fmt(lo)}; {fmt(hi)}]", {"color": MUTED})],
-          "El intervalo contiene el 0: no es significativo." if lo < 0 < hi else "La diferencia es significativa."],
+         [[("vs. fine-tuned BERT: ", {"bold": True, "color": NAVY}), (f"{'+' if d >= 0 else ''}{fmt(d)} ", {}),
+           (f"[95% CI {fmt(lo)}, {fmt(hi)}]", {"color": MUTED})],
+          "The interval contains 0: not significant." if lo < 0 < hi else "The difference is significant."],
          size=15)
 others_sig = all(not (lo < 0 < hi) for m, (d, lo, hi) in pairs.items() if m != "finetuned_bert")
 text(s, 8.5, 4.95, 4.3, 1.7,
-     [[("TF-IDF > Word2Vec ≈ BERT congelado", {"bold": True, "color": NAVY})],
-      "Las palabras técnicas concretas son la mejor pista del área." +
-      (" Frente al resto de modelos, la ventaja sí es significativa." if others_sig else "")], size=15)
+     [[("TF-IDF > Word2Vec ≈ frozen BERT", {"bold": True, "color": NAVY})],
+      "Specific technical words are the best clue to the area." +
+      (" Against all the other models, the advantage is significant." if others_sig else "")], size=15)
 footer(s, n)
-ft_txt = (f"El BERT con fine-tuning obtiene {fmt(r2.loc['finetuned_bert', 'test_macroF1'])} y una accuracy mucho más alta "
-          f"({pct(r2.loc['finetuned_bert', 'test_acc'])} frente a {pct(r2.loc[best, 'test_acc'])}), pero la diferencia de F1 "
-          "macro no es significativa según el bootstrap emparejado: acierta más en las clases grandes, no en las pequeñas. ") if has_ft else ""
-notes(s, f"Este es el resultado central. El mejor modelo según validación es la regresión logística sobre TF-IDF, con un "
-         f"F1 macro en test de {fmt(r2.loc[best, 'test_macroF1'])}, frente a 0,005 de la baseline. " + ft_txt +
-         "Lo que sí es claro es que TF-IDF supera a Word2Vec y a BERT congelado, tanto con regresión logística como con MLP. "
-         "Nuestra interpretación: para decidir el área de un proyecto, la presencia de términos técnicos concretos es la "
-         "mejor pista, y TF-IDF la conserva intacta, mientras que promediar embeddings la diluye.")
+ft_txt = (f"The fine-tuned BERT reaches {fmt(r2.loc['finetuned_bert', 'test_macroF1'])} and a much higher accuracy "
+          f"({pct(r2.loc['finetuned_bert', 'test_acc'])} vs. {pct(r2.loc[best, 'test_acc'])}), but the macro-F1 difference "
+          "is not significant according to the paired bootstrap: it gets more of the large classes right, not the small "
+          "ones. ") if has_ft else ""
+notes(s, f"This is the central result. The best model on validation is logistic regression on TF-IDF, with a test macro "
+         f"F1 of {fmt(r2.loc[best, 'test_macroF1'])}, against 0.005 for the baseline. " + ft_txt +
+         "What is clear is that TF-IDF beats Word2Vec and frozen BERT, with both logistic regression and the MLP. Our "
+         "interpretation: to decide the area of a project, the presence of specific technical terms is the best clue, "
+         "and TF-IDF keeps it intact, while averaging embeddings dilutes it.")
 
-# =============== 9. Dónde fallan ===============
+# =============== 9. Where models fail ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "La mitad de los «errores» son otra etiqueta del proyecto", f"Análisis de errores · {NICE[best]}")
+title(s, "Half of the “errors” are another label of the project", f"Error analysis · {NICE[best]}")
 picture(s, "confusion_matrix.png", 0.4, 1.8, 6.0, 5.1)
 stat(s, 6.9, 1.9, 5.8, pct(E_best["other"]),
-     "de los errores predicen otra categoría que el proyecto también tiene (ambigüedad, no fallo)", size=44)
+     "of the errors predict another category the project also has (ambiguity, not failure)", size=44)
 stat(s, 6.9, 3.6, 5.8, pct(E_best["sib"]),
-     f"de los errores son entre «hermanas» de nivel 1 (por azar sería {pct(rand_sib)})", size=44)
+     f"of the errors are between level-1 “siblings” (by chance it would be {pct(rand_sib)})", size=44)
 stat(s, 6.9, 5.3, 5.8, f"{pct(E_best['acc'])} → {pct(E_best['relaxed'])}",
-     "accuracy estricta → «relajada» (vale cualquier etiqueta del proyecto)", size=36)
+     "strict → “relaxed” accuracy (any label of the project counts)", size=36)
 footer(s, n)
-notes(s, "Esta es para nosotros la cifra más interesante. La matriz de confusión está ordenada por área de nivel 1, así "
-         "que las categorías hermanas quedan en bloques. Cuando el modelo se equivoca, en el "
-         f"{pct(E_best['other'])} de los casos predice otra categoría de nivel 2 que el proyecto también tiene: no es un "
-         "fallo del modelo, es la ambigüedad de quedarnos con una sola etiqueta. Si damos por buena cualquiera de las "
-         f"etiquetas del proyecto, la accuracy pasa del {pct(E_best['acc'])} al {pct(E_best['relaxed'])}. Además, el "
-         f"{pct(E_best['sib'])} de los errores son entre categorías hermanas, frente al {pct(rand_sib)} que saldría por azar. "
-         "Las confusiones más frecuentes son razonables: basic medicine con clinical medicine, o informática con ingeniería eléctrica.")
+notes(s, "For us this is the most interesting number. The confusion matrix is ordered by level-1 area, so sibling "
+         "categories form blocks. When the model is wrong, in "
+         f"{pct(E_best['other'])} of the cases it predicts another level-2 category that the project also has: that is "
+         "not a failure of the model, it is the ambiguity of keeping a single label. If any of the project's labels is "
+         f"accepted, accuracy goes from {pct(E_best['acc'])} to {pct(E_best['relaxed'])}. Also, "
+         f"{pct(E_best['sib'])} of the errors are between sibling categories, against {pct(rand_sib)} by chance. "
+         "The most frequent confusions make sense: basic medicine with clinical medicine, or computer science with "
+         "electrical engineering.")
 
-# =============== 10. Nivel 1 ===============
+# =============== 10. Level 1 ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "Con 6 clases todo sube, pero TF-IDF sigue en cabeza", "Misma configuración repetida a nivel 1 · F1 macro en test")
+title(s, "With 6 classes everything rises, TF-IDF still leads", "Same setup repeated at level 1 · test macro F1")
 models = [m for m in ["logreg_tfidf", "logreg_w2v", "logreg_bert", "mlp_tfidf", "mlp_w2v", "mlp_bert"] if m in r1.index]
 cd = CategoryChartData()
-cd.categories = [NICE[m].replace(" congelado", "") for m in models]
-cd.add_series("Nivel 2 (39 clases)", [round(r2.loc[m, "test_macroF1"], 3) for m in models])
-cd.add_series("Nivel 1 (6 clases)", [round(r1.loc[m, "test_macroF1"], 3) for m in models])
+cd.categories = [NICE[m].replace("frozen ", "") for m in models]
+cd.add_series("Level 2 (39 classes)", [round(r2.loc[m, "test_macroF1"], 3) for m in models])
+cd.add_series("Level 1 (6 classes)", [round(r1.loc[m, "test_macroF1"], 3) for m in models])
 gf = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.5), Inches(1.85), Inches(8.2), Inches(5.0), cd)
-gf.name = "Gráfico nivel 1 vs nivel 2"
+gf.name = "Level 1 vs level 2 chart"
 ch = gf.chart
 style_chart(ch, legend=True)
 ch.value_axis.maximum_scale = 0.7
@@ -502,34 +503,34 @@ def ranking(level_df, algo):
                       for i in sub.index)
 
 
-text(s, 9.0, 1.95, 3.8, 0.4, "Ranking de representaciones", size=18, font=HEAD, bold=True, color=NAVY)
+text(s, 9.0, 1.95, 3.8, 0.4, "Ranking of representations", size=18, font=HEAD, bold=True, color=NAVY)
 rk = [("LogReg", ranking(r2, "logreg"), ranking(r1, "logreg")), ("MLP", ranking(r2, "mlp"), ranking(r1, "mlp"))]
 y = 2.5
 for algo, a, b in rk:
     text(s, 9.0, y, 3.8, 0.3, algo, size=14, bold=True, color=MUTED)
-    text(s, 9.0, y + 0.32, 3.8, 0.7, [[("N2: ", {"bold": True}), (a, {})], [("N1: ", {"bold": True}), (b, {})]],
+    text(s, 9.0, y + 0.32, 3.8, 0.7, [[("L2: ", {"bold": True}), (a, {})], [("L1: ", {"bold": True}), (b, {})]],
          size=14, space_after=2)
     y += 1.35
 best1 = r1.drop(index="majority").sort_values("val_macroF1").index[-1]
-text(s, 9.0, 5.25, 3.8, 1.5, [[("Mejor a nivel 1: ", {"bold": True, "color": NAVY}),
+text(s, 9.0, 5.25, 3.8, 1.5, [[("Best at level 1: ", {"bold": True, "color": NAVY}),
                                (f"{NICE[best1]} ({fmt(r1.loc[best1, 'test_macroF1'])})", {})],
-                              "Las diferencias entre representaciones se estrechan con 6 clases."], size=14)
+                              "The gaps between representations narrow with 6 classes."], size=14)
 footer(s, n)
-notes(s, "Repetimos la misma configuración con las 6 clases de nivel 1, eligiendo de nuevo los hiperparámetros en validación. "
-         f"Todo sube mucho: la mejor regresión logística pasa de {fmt(r2.loc['logreg_tfidf', 'test_macroF1'])} a "
-         f"{fmt(r1.loc['logreg_tfidf', 'test_macroF1'])}. Con regresión logística el orden de las representaciones no cambia: "
-         "TF-IDF, Word2Vec, BERT. Con el MLP, Word2Vec se pone por delante de TF-IDF, pero la diferencia está dentro del "
-         "intervalo de confianza, así que no la interpretamos. Lo que sí vemos es que con menos clases las representaciones "
-         "densas se acercan a TF-IDF: el detalle léxico importa más cuanto más fina es la clasificación.")
+notes(s, "We repeat the same setup with the 6 level-1 classes, choosing the hyperparameters again on validation. "
+         f"Everything rises a lot: the best logistic regression goes from {fmt(r2.loc['logreg_tfidf', 'test_macroF1'])} "
+         f"to {fmt(r1.loc['logreg_tfidf', 'test_macroF1'])}. With logistic regression the ranking of the representations "
+         "does not change: TF-IDF, Word2Vec, BERT. With the MLP, Word2Vec moves ahead of TF-IDF, but by 0.001, well inside "
+         "the confidence interval, so we do not interpret it. What we do see is that with fewer classes the dense "
+         "representations get closer to TF-IDF: lexical detail matters more the finer the classification.")
 
-# =============== 11. Conclusiones ===============
+# =============== 11. Conclusions ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, NAVY)
-title(s, "Conclusiones", dark=True)
-concl = [("Lo simple funciona", f"LogReg + TF-IDF ({fmt(r2.loc[best, 'test_macroF1'])}) empata estadísticamente con BERT ajustado, a una fracción del coste."),
-         ("El léxico manda", "TF-IDF gana a Word2Vec y a BERT congelado: los términos técnicos concretos son la mejor señal."),
-         ("Hay un techo", f"El {pct(E_best['other'])} de los errores es otra etiqueta válida del proyecto: la etiqueta única limita el F1."),
-         ("Limitaciones", "Una sola partición de validación, fine-tuning con una sola semilla y etiquetas generadas en parte a partir del propio texto.")]
+title(s, "Conclusions", dark=True)
+concl = [("Simple works", f"LogReg + TF-IDF ({fmt(r2.loc[best, 'test_macroF1'])}) ties statistically with fine-tuned BERT, at a fraction of the cost."),
+         ("Vocabulary rules", "TF-IDF beats Word2Vec and frozen BERT: specific technical terms are the best signal."),
+         ("There is a ceiling", f"{pct(E_best['other'])} of the errors are another valid label of the project: the single label caps the F1."),
+         ("Limitations", "A single validation split, fine-tuning with one seed, and labels partly generated from the text itself.")]
 for i, (h, b) in enumerate(concl):
     x = 0.6 + (i % 2) * 6.15
     y = 1.65 + (i // 2) * 2.55
@@ -538,21 +539,21 @@ for i, (h, b) in enumerate(concl):
     text(s, x + 1.05, y + 0.32, 4.6, 0.45, h, size=22, font=HEAD, bold=True, color=GOLD)
     text(s, x + 1.05, y + 0.85, 4.6, 1.3, b, size=16, color=WHITE)
 footer(s, n, dark=True)
-notes(s, "Para cerrar, cuatro ideas. Primera: el modelo más sencillo, una regresión logística sobre TF-IDF, rinde igual que "
-         "un BERT ajustado, que es mucho más caro de entrenar. Segunda: para esta tarea pesa más el vocabulario técnico que "
-         "la semántica general que capturan los embeddings. Tercera: hay un techo claro, porque buena parte de los errores "
-         "son proyectos que de verdad pertenecen a varias áreas. Y cuarta, las limitaciones: usamos una única partición de "
-         "validación, el fine-tuning se hizo con una sola semilla, y como avisa el enunciado, las etiquetas se generaron en "
-         "parte con herramientas automáticas sobre el mismo texto, lo que puede inflar los resultados.")
+notes(s, "To close, four ideas. First: the simplest model, a logistic regression on TF-IDF, performs as well as a "
+         "fine-tuned BERT, which is much more expensive to train. Second: for this task, technical vocabulary matters "
+         "more than the general semantics captured by embeddings. Third: there is a clear ceiling, because many errors "
+         "are projects that truly belong to several areas. And fourth, the limitations: we used a single validation "
+         "split, the fine-tuning used one seed, and, as the assignment warns, the labels were partly generated by "
+         "automatic tools from the same text, which may inflate the results.")
 
-# =============== 12. Trabajo futuro ===============
+# =============== 12. Future work ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "Trabajo futuro: la extensión queda pendiente", "No implementado en este proyecto")
-fut = [("Multietiqueta", "Predecir todas las áreas del proyecto: ataca directamente el techo de la etiqueta única."),
-       ("Jerárquica", "Primero el nivel 1 y después el nivel 2 dentro de esa rama, frente al clasificador plano."),
-       ("Zero-shot con LLM", "Clasificar sin ejemplos etiquetados con un modelo local, sobre un subconjunto del test."),
-       ("Metadatos vs. texto", "¿Cuánto se adivina solo con coste, país o duración? ¿Qué añade el resumen?")]
+title(s, "Future work: the extension is still pending", "Not implemented in this project")
+fut = [("Multi-label", "Predict all the areas of a project: attacks the single-label ceiling directly."),
+       ("Hierarchical", "Level 1 first and then level 2 within that branch, vs. the flat classifier."),
+       ("Zero-shot with an LLM", "Classify without labelled examples using a local model, on a subset of the test set."),
+       ("Metadata vs. text", "How much can be guessed from cost, country or duration alone? What does the abstract add?")]
 for i, (h, b) in enumerate(fut):
     x = 0.6 + (i % 2) * 6.15
     y = 1.95 + (i // 2) * 2.35
@@ -561,14 +562,11 @@ for i, (h, b) in enumerate(fut):
     text(s, x + 1.05, y + 0.3, 4.6, 0.45, h, size=20, font=HEAD, bold=True, color=NAVY)
     text(s, x + 1.05, y + 0.8, 4.6, 1.2, b, size=15, color=INK)
 footer(s, n)
-notes(s, "La extensión opcional del enunciado no la hemos implementado; la dejamos como trabajo futuro. La más natural, a la "
-         "vista de nuestros resultados, sería la clasificación multietiqueta, porque ataca directamente el techo que hemos "
-         "medido. También tendría interés una clasificación jerárquica, comparar con un LLM en modo zero-shot, o medir "
-         "cuánto aporta el texto frente a los metadatos del proyecto. Gracias; quedamos abiertos a preguntas.")
+notes(s, "We have not implemented the optional extension of the assignment; we leave it as future work. Given our "
+         "results, the most natural one would be multi-label classification, because it directly attacks the ceiling we "
+         "measured. A hierarchical classifier, a zero-shot comparison with an LLM, or measuring how much the text adds "
+         "over the project metadata would also be interesting. Thank you; we are happy to take questions.")
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 prs.save(OUT)
-print("OK", OUT, n, "diapositivas")
-print("best", best, E_best, "ft", E_ft, "rand_sib", rand_sib)
-for m, v in pairs.items():
-    print(m, [round(x, 3) for x in v])
+print("OK", OUT, n, "slides")
