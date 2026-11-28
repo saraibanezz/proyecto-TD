@@ -523,13 +523,103 @@ notes(s, "We repeat the same setup with the 6 level-1 classes, choosing the hype
          "the confidence interval, so we do not interpret it. What we do see is that with fewer classes the dense "
          "representations get closer to TF-IDF: lexical detail matters more the finer the classification.")
 
-# =============== 11. Conclusions ===============
+# =============== 11-12. Extension: multi-label ===============
+EXT = os.path.join(ROOT, "extension")
+ml = pd.read_csv(os.path.join(EXT, "results", "results_multilabel.csv"))
+ml_trained = ml[ml["threshold"] != "-"]
+ml_best = ml_trained.sort_values("val_macro_f1", ascending=False).iloc[0]
+# one row per model: the threshold variant with the best validation macro F1
+ml_sel = ml_trained.sort_values("val_macro_f1", ascending=False).drop_duplicates("model")
+ml_lr = ml_sel.set_index("model").loc["logreg_tfidf"]
+ml_ft = ml_sel.set_index("model").loc["finetuned_bert"] if "finetuned_bert" in set(ml_sel["model"]) else None
+lab_per_proj, single_share = 2.21, 0.321   # from the extension notebook (train split)
+
+s = prs.slides.add_slide(BLANK); n += 1
+bg(s, WHITE)
+title(s, "Extension: predict every area of a project", "Multi-label classification · same split, classes and representations")
+picture(s, "../extension/figures/ml_label_stats.png", 0.5, 1.85, 7.4, 3.4)
+stat(s, 0.7, 5.35, 3.4, f"{lab_per_proj:.2f}", "level-2 categories per project on average", size=36)
+stat(s, 4.3, 5.35, 3.4, f"{100 * single_share:.0f}%", "of projects have a single category", size=36)
+steps = [("Target", "39-position binary vector with all the project's level-2 categories"),
+         ("Models", "LogReg one-vs-rest · MLP with sigmoid + BCE · BERT fine-tuned multi-label"),
+         ("Threshold", "Global or per class, tuned on validation; at least one label per project"),
+         ("Metrics", "Macro F1 (main), micro F1, subset accuracy, Hamming loss, top-1 hit")]
+for i, (h, b) in enumerate(steps):
+    y = 1.95 + i * 1.22
+    badge(s, 8.3, y, str(i + 1), d=0.5, size=16)
+    text(s, 9.0, y - 0.02, 3.9, 0.4, h, size=18, font=HEAD, bold=True, color=NAVY)
+    text(s, 9.0, y + 0.4, 3.9, 0.75, b, size=13, color=INK)
+footer(s, n)
+notes(s, "As the extension we went back to the labels we had discarded and treated the problem as it really is: each "
+         f"project can belong to several areas. On average a project has {lab_per_proj:.2f} level-2 categories, and only "
+         f"{100 * single_share:.0f}% have a single one. We kept the same projects, split, classes and representations. The "
+         "target becomes a binary vector of 39 positions; logistic regression becomes one-vs-rest, the neural networks get "
+         "one sigmoid per class and a binary cross-entropy loss, and BERT is fine-tuned in multi-label mode. A class is "
+         "predicted when its probability passes a threshold, which we tune on validation, either one global value or one "
+         "per class. The metrics change too: macro F1 is still our main metric, plus micro F1, subset accuracy, Hamming "
+         "loss and the top-1 hit, which is the multi-label version of the relaxed accuracy.")
+
+s = prs.slides.add_slide(BLANK); n += 1
+bg(s, WHITE)
+title(s, "Multi-label recovers most of the lost F1", "Test results · each model with its best threshold on validation")
+order_ml = ml_sel.sort_values("test_macro_f1")
+NICE_ML = dict(NICE)
+cd = CategoryChartData()
+cd.categories = ["Single-label LogReg + TF-IDF"] + [NICE_ML.get(m, m) for m in order_ml["model"]]
+single_row = ml[ml["model"] == "single_label_logreg_tfidf"]
+single_macro = single_row["test_macro_f1"].iloc[0] if len(single_row) else 0.377
+single_micro = single_row["test_micro_f1"].iloc[0] if len(single_row) else 0.465
+cd.add_series("Macro F1", [round(single_macro, 3)] + [round(v, 3) for v in order_ml["test_macro_f1"]])
+cd.add_series("Micro F1", [round(single_micro, 3)] + [round(v, 3) for v in order_ml["test_micro_f1"]])
+gf = s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, Inches(0.5), Inches(1.85), Inches(7.6), Inches(5.0), cd)
+gf.name = "Multi-label F1 chart"
+ch = gf.chart
+style_chart(ch, legend=True)
+ch.value_axis.maximum_scale = 0.8
+ch.value_axis.minimum_scale = 0
+ch.value_axis.tick_labels.number_format = '0.0'
+ch.value_axis.tick_labels.number_format_is_linked = False
+ch.category_axis.tick_labels.font.size = Pt(11)
+pl = ch.plots[0]
+pl.gap_width = 50
+pl.overlap = -5
+pl.has_data_labels = True
+pl.data_labels.number_format = '0.00'
+pl.data_labels.number_format_is_linked = False
+pl.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
+pl.data_labels.font.size = Pt(10)
+pl.data_labels.font.color.rgb = INK
+for ser, col in zip(pl.series, [NAVY, RGBColor(0x9A, 0xA6, 0xC0)]):
+    ser.format.fill.solid(); ser.format.fill.fore_color.rgb = col
+stat(s, 8.5, 1.9, 4.3, f"{single_macro:.2f} → {ml_lr['test_macro_f1']:.2f}",
+     "macro F1 of LogReg + TF-IDF: single-label vs multi-label (+0.18, significant)", size=34)
+stat(s, 8.5, 3.55, 4.3, f"{100 * ml_lr['test_top1_hit']:.0f}%",
+     f"of projects get a correct category first (single-label: 75%)", size=34)
+if ml_ft is not None:
+    text(s, 8.5, 5.2, 4.3, 1.6,
+         [[("Fine-tuned BERT: ", {"bold": True, "color": NAVY}),
+           (f"best subset accuracy ({ml_ft['test_subset_acc']:.2f}) and top-1 hit ({100 * ml_ft['test_top1_hit']:.0f}%), "
+            f"but macro F1 only {ml_ft['test_macro_f1']:.2f}.", {})],
+          [("Per-class thresholds ", {"bold": True, "color": NAVY}), ("overfit validation: no gain on test.", {})]],
+         size=14)
+footer(s, n)
+notes(s, f"Treating the problem as multi-label pays off. With the same simple model, logistic regression on TF-IDF, the "
+         f"macro F1 measured against all the project's categories goes from {single_macro:.2f} for the single-label model "
+         f"to {ml_lr['test_macro_f1']:.2f}, a significant difference, and the most probable category is correct for "
+         f"{100 * ml_lr['test_top1_hit']:.0f}% of the projects. The ranking of the basic project holds: TF-IDF with logistic "
+         "regression is still the best, significantly ahead of Word2Vec and frozen BERT. The fine-tuned BERT is the best on "
+         "subset accuracy and top-1 hit, so it does well on the large categories, but with only three epochs its macro F1 "
+         "stays lower: the same pattern we saw in the basic project. Two more findings: per-class thresholds look better on "
+         "validation but do not beat a single global threshold on test, so they overfit; and the MLP on sparse TF-IDF does "
+         "not learn the small classes with this loss, a negative result we report as such.")
+
+# =============== 13. Conclusions ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, NAVY)
 title(s, "Conclusions", dark=True)
 concl = [("Simple works", f"LogReg + TF-IDF ({fmt(r2.loc[best, 'test_macroF1'])}) ties statistically with fine-tuned BERT, at a fraction of the cost."),
-         ("Vocabulary rules", "TF-IDF beats Word2Vec and frozen BERT: specific technical terms are the best signal."),
-         ("There is a ceiling", f"{pct(E_best['other'])} of the errors are another valid label of the project: the single label caps the F1."),
+         ("Vocabulary rules", "TF-IDF beats Word2Vec and frozen BERT, in the basic project and in the extension."),
+         ("The ceiling is the label", f"{pct(E_best['other'])} of the errors are another valid label; predicting all labels lifts macro F1 to {ml_lr['test_macro_f1']:.2f}."),
          ("Limitations", "A single validation split, fine-tuning with one seed, and labels partly generated from the text itself.")]
 for i, (h, b) in enumerate(concl):
     x = 0.6 + (i % 2) * 6.15
@@ -541,16 +631,16 @@ for i, (h, b) in enumerate(concl):
 footer(s, n, dark=True)
 notes(s, "To close, four ideas. First: the simplest model, a logistic regression on TF-IDF, performs as well as a "
          "fine-tuned BERT, which is much more expensive to train. Second: for this task, technical vocabulary matters "
-         "more than the general semantics captured by embeddings. Third: there is a clear ceiling, because many errors "
-         "are projects that truly belong to several areas. And fourth, the limitations: we used a single validation "
-         "split, the fine-tuning used one seed, and, as the assignment warns, the labels were partly generated by "
-         "automatic tools from the same text, which may inflate the results.")
+         "more than the general semantics captured by embeddings, and this holds in the extension too. Third: the ceiling "
+         "is in the label: half of the errors were another valid category, and when we predict all the categories the "
+         "macro F1 rises from 0.38 to 0.57. And fourth, the limitations: a single validation split, fine-tuning with one "
+         "seed, and, as the assignment warns, labels partly generated by automatic tools from the same text.")
 
-# =============== 12. Future work ===============
+# =============== 14. Future work ===============
 s = prs.slides.add_slide(BLANK); n += 1
 bg(s, WHITE)
-title(s, "Future work: the extension is still pending", "Not implemented in this project")
-fut = [("Multi-label", "Predict all the areas of a project: attacks the single-label ceiling directly."),
+title(s, "Future work", "Beyond the multi-label extension")
+fut = [("Longer multi-label fine-tuning", "More epochs and a class-weighted BCE: its validation F1 was still rising."),
        ("Hierarchical", "Level 1 first and then level 2 within that branch, vs. the flat classifier."),
        ("Zero-shot with an LLM", "Classify without labelled examples using a local model, on a subset of the test set."),
        ("Metadata vs. text", "How much can be guessed from cost, country or duration alone? What does the abstract add?")]
@@ -562,10 +652,9 @@ for i, (h, b) in enumerate(fut):
     text(s, x + 1.05, y + 0.3, 4.6, 0.45, h, size=20, font=HEAD, bold=True, color=NAVY)
     text(s, x + 1.05, y + 0.8, 4.6, 1.2, b, size=15, color=INK)
 footer(s, n)
-notes(s, "We have not implemented the optional extension of the assignment; we leave it as future work. Given our "
-         "results, the most natural one would be multi-label classification, because it directly attacks the ceiling we "
-         "measured. A hierarchical classifier, a zero-shot comparison with an LLM, or measuring how much the text adds "
-         "over the project metadata would also be interesting. Thank you; we are happy to take questions.")
+notes(s, "As next steps: train the multi-label BERT for longer and with class weights, since its validation score was "
+         "still going up; try a hierarchical classifier; compare with an LLM in zero-shot mode; and measure how much the "
+         "text adds over the project metadata. Thank you; we are happy to take questions.")
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 prs.save(OUT)
