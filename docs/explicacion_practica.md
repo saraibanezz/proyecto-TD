@@ -190,12 +190,27 @@ BERT para nuestra tarea. Necesita una GPU, así que se ejecutó en Google Colab.
 > buena parte de lo que parece error se explica porque los proyectos pertenecen a varias áreas a la
 > vez y nosotros solo damos por buena una.
 
-## 10. Lo que **no** se ha hecho (trabajo futuro)
+## 10. La extensión: predecir todas las áreas de un proyecto
 
-El enunciado propone una **extensión** opcional que **no se ha implementado** en este proyecto. Algunas
-ideas para continuar:
+El enunciado propone una **extensión** opcional. Elegimos la **clasificación multietiqueta**: en lugar
+de una sola área por proyecto, el modelo predice **todas** las áreas a las que pertenece. Así se ataca
+directamente el problema de la sección 8: la mitad de los "errores" eran otra área correcta.
 
-- **Clasificación multietiqueta:** predecir todas las áreas de un proyecto, no solo la primera.
+- Un proyecto tiene de media **2,2 áreas**, y solo el **32 %** tiene una sola.
+- Cada modelo da ahora una probabilidad para cada una de las 39 áreas, y se predice un área cuando su
+  probabilidad supera un **umbral** elegido en el grupo de validación.
+- Con el mismo modelo sencillo (regresión logística + TF-IDF), el F1 macro medido frente a todas las
+  áreas del proyecto pasa de **0,38** (una etiqueta) a **0,57** (varias), y el área más probable es
+  correcta en el **81 %** de los proyectos.
+- TF-IDF vuelve a ser la mejor representación. El BERT con fine-tuning acierta más a menudo el
+  conjunto exacto de áreas que cualquier otro modelo, pero falla más en las áreas pequeñas.
+
+El cuaderno es [`extension/Extension_Multilabel.ipynb`](../extension/Extension_Multilabel.ipynb) y los
+detalles están en la sección 7 del README.
+
+## 11. Trabajo futuro
+
+- **Entrenar más tiempo el BERT multietiqueta**, dando más peso a las áreas poco frecuentes.
 - **Clasificación jerárquica:** predecir primero el nivel 1 y después el nivel 2 dentro de esa rama.
 - **Zero-shot con un LLM:** pedir a un modelo de lenguaje que clasifique sin entrenarlo.
 - **Metadatos frente a texto:** ver cuánto se puede adivinar solo con el coste, el país o la duración.

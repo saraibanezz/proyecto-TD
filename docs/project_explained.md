@@ -184,12 +184,27 @@ It needs a GPU, so it was run on Google Colab.
 > A linear model on TF-IDF classifies H2020 projects as well as a fine-tuned BERT, and much of what
 > looks like error is explained by projects belonging to several areas at once while we only accept one.
 
-## 10. What has **not** been done (future work)
+## 10. The extension: predicting all the areas of a project
 
-The assignment proposes an optional **extension** that **has not been implemented** in this project.
-Some ideas to continue:
+The assignment proposes an optional **extension**. We chose **multi-label classification**: instead
+of one area per project, the model predicts **all** the areas the project belongs to. This attacks
+directly the problem we found in section 8: half of the "errors" were another correct area.
 
-- **Multi-label classification:** predict all the areas of a project, not only the first one.
+- A project has **2.2 areas on average**, and only **32 %** have just one.
+- Each model now gives a probability for each of the 39 areas, and an area is predicted when its
+  probability passes a **threshold** chosen on the validation group.
+- With the same simple model (logistic regression + TF-IDF), the macro F1 measured against all the
+  project's areas goes from **0.38** (one label) to **0.57** (several labels), and the most probable
+  area is correct for **81 %** of the projects.
+- TF-IDF is again the best representation. The fine-tuned BERT gets the exact set of areas right more
+  often than any other model, but it is weaker on the small areas.
+
+The notebook is [`extension/Extension_Multilabel.ipynb`](../extension/Extension_Multilabel.ipynb) and
+the details are in section 7 of the README.
+
+## 11. Future work
+
+- **Train the multi-label BERT for longer**, with extra weight for the rare areas.
 - **Hierarchical classification:** predict level 1 first and then level 2 within that branch.
 - **Zero-shot with an LLM:** ask a language model to classify without training it.
 - **Metadata vs. text:** see how much can be guessed from the cost, the country or the duration alone.

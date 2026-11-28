@@ -4,7 +4,8 @@ Final project for **Data Processing** (Master in Telecommunication Engineering).
 We classify the research projects funded by the European Commission under **Horizon 2020** into their
 scientific area (**level-2 EuroSciVoc category**) using only the project **abstract**. We compare three
 text representations (TF-IDF, Word2Vec and BERT contextual embeddings), two families of classifiers
-(logistic regression and a PyTorch neural network) and a fine-tuned BERT.
+(logistic regression and a PyTorch neural network) and a fine-tuned BERT. As the extension, the
+problem is also solved as **multi-label classification** (section 7).
 
 > For a gentler, step-by-step explanation of the project see
 > [`docs/project_explained.md`](docs/project_explained.md).
@@ -14,11 +15,12 @@ text representations (TF-IDF, Word2Vec and BERT contextual embeddings), two fami
 1. [Problem](#1-problem)
 2. [Data](#2-data)
 3. [Repository structure](#3-repository-structure)
-4. [Methodology](#5-methodology)
-5. [Results](#6-results)
-6. [Conclusions and limitations](#7-conclusions-and-limitations)
-7. [Future work (extension not implemented)](#8-future-work-extension-not-implemented)
-8. [Authorship and sources](#9-authorship-and-sources)
+4. [Methodology](#4-methodology)
+5. [Results](#5-results)
+6. [Conclusions and limitations](#6-conclusions-and-limitations)
+7. [Extension: multi-label classification](#7-extension-multi-label-classification)
+8. [Future work](#8-future-work)
+9. [Authorship and sources](#9-authorship-and-sources)
 
 ---
 
@@ -32,7 +34,7 @@ to six levels. Following the assignment, the problem is fixed as follows:
 - **One label per project:** the **first** code of the project with a valid level-2 ancestor.
 - Projects without a valid label are discarded. **31,951 of 35,378 (90.31 %)** are kept, matching the
   control point in the assignment.
-- This leaves **39 level-2 classes** and **6 level-1 classes**. Level 1 is used as a control (section 6.5).
+- This leaves **39 level-2 classes** and **6 level-1 classes**. Level 1 is used as a control (section 5.5).
 
 It is a **multi-class and highly unbalanced** problem. The label is also partly arbitrary, because
 most projects belong to several areas and we only accept the first one.
@@ -71,6 +73,11 @@ proyecto-TD/
 │   ├── results.csv             # Validation and test metrics of every model
 │   ├── finetune_history_L2.csv # Per-epoch validation history of the fine-tuned BERT
 │   └── preds/                  # Test predictions of every model (.npy)
+├── extension/
+│   ├── Extension_Multilabel.ipynb # Extension: multi-label classification (Colab notebook)
+│   ├── build_extension_nb.py      # Script that generates the extension notebook
+│   ├── figures/                   # Figures of the extension
+│   └── results/                   # Metrics, thresholds and predicted probabilities
 ├── H2020/                      # (not included) input data
 └── artifacts/                  # (not included) intermediate files: splits, matrices, embeddings
 ```
@@ -83,7 +90,7 @@ proyecto-TD/
 
 Variables, data types and missing values, class distribution, abstract length, projects per year
 and per country, most frequent terms, word cloud and characteristic words of some classes
-(section 6.1).
+(section 5.1).
 
 ### 4.2 Train / validation / test split
 
@@ -220,7 +227,7 @@ the others (difference in test macro F1, 95 % CI):
 **Reading:**
 
 - **Every model beats the baseline by far** (0.005), but the macro F1 stays between 0.29 and 0.38.
-  That is not a bad result, as section 6.4 shows: a large part of the ceiling comes from the label.
+  That is not a bad result, as section 5.4 shows: a large part of the ceiling comes from the label.
 - **LogReg + TF-IDF and the fine-tuned BERT are tied.** Their difference (+0.013) falls inside the
   interval. Fine-tuning has a much higher **accuracy** (0.581 vs. 0.500), i.e. it gets more projects
   of the large classes right, but this does not translate into a better macro F1: it does not improve
@@ -360,14 +367,111 @@ representations, all the other combinations too, with the 6 level-1 classes and 
 - The fine-tuning ran on Colab (GPU) and the rest of the notebook was re-run on a CPU. PyTorch models
   (the MLP) can differ slightly between CPU and GPU even with the same seed.
 
-## 7. Future work (extension not implemented)
+## 7. Extension: multi-label classification
 
-The **extension** in section 5 of the assignment **has not been implemented** in this repository.
-These would be the natural next steps:
+The analysis in section 5.4 showed that about half of the "errors" of the single-label models are
+another category that the project also has. As the extension we therefore treat the problem as it
+really is: **each project can belong to several level-2 categories**. Notebook:
+[`extension/Extension_Multilabel.ipynb`](extension/Extension_Multilabel.ipynb) (run on Google Colab
+with a T4 GPU; it reads the data from Google Drive and writes its results back to Drive). Results and
+figures are in `extension/results/` and `extension/figures/`.
 
-- **Multi-label classification.** Recover all the codes of each project (sigmoid + BCE, per-class
-  threshold, subset accuracy and micro/macro F1). It is the direct answer to the ambiguity measured
-  in section 6.4.
+### 7.1 Setup
+
+- **Same projects, same split** as the basic project (22,365 / 4,793 / 4,793), same 39 classes and the
+  same three representations (TF-IDF, Word2Vec, frozen BERT), all fitted on train only. Two projects
+  whose only extra category (*other social sciences*) never appears as a first label lose that label,
+  to keep the label space at 39 classes.
+- **Target**: a binary vector of 39 positions with **all** the level-2 categories of the project.
+  On average a project has **2.21 categories**; only **32.1 %** have a single one, which matches the
+  32 % quoted in the assignment.
+- **Models** (hyperparameters chosen on validation, as in the basic project):
+  - **Logistic regression one-vs-rest**: 39 independent binary classifiers, `C` × `class_weight`.
+  - **MLP in PyTorch**: same architecture, but 39 sigmoid outputs and `BCEWithLogitsLoss`; early
+    stopping on the validation macro F1.
+  - **Fine-tuned BERT**: `bert-base-uncased` with `problem_type="multi_label_classification"`
+    (sigmoid + BCE), same training settings as the basic project (3 epochs, lr 2e-5).
+- **Decision threshold**, tuned on **validation** only: either one **global** threshold for all classes
+  or one **per class**. Every project gets at least one label (the most probable one if nothing passes
+  the threshold).
+- **Metrics**: macro F1 (main metric, as before), micro F1, subset accuracy (the predicted set is
+  exactly right), Hamming loss and **top-1 hit** (the most probable class is one of the project's
+  categories, i.e. the multi-label version of the "relaxed accuracy" of section 5.4). 95 % bootstrap
+  CIs and paired bootstrap on test.
+
+![Label statistics](extension/figures/ml_label_stats.png)
+
+### 7.2 Results
+
+Test results, sorted by validation macro F1 (the selection criterion):
+
+| Model | Threshold | Val macro F1 | **Test macro F1** | 95 % CI | Micro F1 | Subset acc. | Top-1 hit | Labels / project |
+|---|---|---|---|---|---|---|---|---|
+| **LogReg + TF-IDF** | per class | 0.592 | **0.561** | [0.540, 0.577] | 0.638 | 0.220 | 0.814 | 2.15 |
+| LogReg + TF-IDF | global | 0.557 | 0.568 | [0.544, 0.586] | 0.641 | 0.218 | 0.814 | 2.15 |
+| MLP + Word2Vec | per class | 0.491 | 0.480 | | 0.590 | 0.161 | 0.767 | 2.33 |
+| LogReg + frozen BERT | per class | 0.491 | 0.480 | | 0.583 | 0.140 | 0.750 | 2.50 |
+| MLP + frozen BERT | per class | 0.488 | 0.475 | | 0.574 | 0.130 | 0.740 | 2.54 |
+| LogReg + Word2Vec | per class | 0.475 | 0.463 | | 0.570 | 0.147 | 0.760 | 2.33 |
+| Fine-tuned BERT | per class | 0.470 | 0.471 | | 0.639 | **0.231** | **0.822** | 2.26 |
+| MLP + TF-IDF | per class | 0.313 | 0.319 | | 0.514 | 0.102 | 0.662 | 2.85 |
+| *Single-label LogReg + TF-IDF (basic project)* | – | – | 0.377 | | 0.465 | 0.199 | 0.749 | 1.00 |
+| *Most frequent class* | – | – | 0.009 | | 0.136 | 0.038 | 0.219 | 1.00 |
+
+The full table, with the global-threshold variant of every model and all the confidence intervals,
+is in `extension/results/results_multilabel.csv`.
+
+![Multi-label model comparison](extension/figures/ml_model_comparison.png)
+
+**Paired bootstrap** (LogReg + TF-IDF with per-class thresholds vs…, difference in test macro F1):
+global thresholds −0.006 [−0.018, +0.005] (**not significant**); fine-tuned BERT +0.089 [+0.071, +0.108];
+MLP + Word2Vec +0.081 [+0.064, +0.097]; LogReg + frozen BERT +0.080 [+0.064, +0.097]; and the
+single-label model of the basic project used as a one-label predictor +0.183 [+0.164, +0.202].
+All of them are significant except the threshold variant.
+
+![Best multi-label model](extension/figures/ml_best_model.png)
+
+**Reading:**
+
+- **Predicting all the labels pays off.** Evaluated on the same multi-label ground truth, the
+  multi-label LogReg + TF-IDF reaches a macro F1 of 0.56-0.57 against 0.38 for the single-label model
+  of the basic project (+0.18, significant), and a micro F1 of 0.64 against 0.47. Its most probable
+  class is a correct category for **81 %** of the projects (75 % for the single-label model), and it
+  predicts 2.15 labels per project, close to the true 2.21.
+- **The ranking of the basic project holds.** TF-IDF + logistic regression is again the best
+  configuration, with significant differences of about 0.08-0.10 over Word2Vec and frozen BERT, which
+  are tied with each other.
+- **Fine-tuned BERT wins on the "easy" metrics but not on macro F1.** It has the best subset
+  accuracy (0.231) and top-1 hit (0.822) and ties on micro F1 (0.639), so it is the best on the large
+  categories. With only 3 epochs of BCE its probabilities for the small categories stay low (the
+  global threshold chosen on validation is 0.15), and its macro F1 (0.47) is clearly below LogReg +
+  TF-IDF. It is the same pattern as in the basic project: fine-tuning improves accuracy, not the small
+  classes. Its validation macro F1 was still rising at epoch 3 (0.15 → 0.27 → 0.32 at threshold 0.5),
+  so more epochs would probably help.
+- **Per-class thresholds overfit validation.** They raise the validation macro F1 of every model
+  (e.g. 0.557 → 0.592 for LogReg + TF-IDF), but on test they are not better than a single global
+  threshold (−0.006, not significant). With few positives per class in validation, 39 thresholds are
+  too many parameters. For the weaker models (dense representations, fine-tuned BERT) they still help,
+  mainly by reducing the number of predicted labels.
+- **The MLP on TF-IDF fails with BCE** (macro F1 0.32). With 17,000 sparse inputs and 39 rare
+  positive targets, the network keeps the probabilities of the small classes low before early
+  stopping, while the same architecture works on the dense 200/768-dimensional representations. It is
+  a negative result worth reporting: the linear one-vs-rest model is a much better fit for sparse TF-IDF.
+- **Subset accuracy stays low (≈0.22)**: getting the exact set of 2-3 categories right is hard, and
+  the categories that co-occur most (*basic medicine* + *biological sciences*, *computer science* +
+  *electrical engineering*, *biological sciences* + *clinical medicine*) are exactly the confusions
+  found in section 5.4.
+
+**Conclusion of the extension.** Treating the problem as multi-label removes much of the "error" of
+the single-label setting: the same simple model (LogReg + TF-IDF) recovers the projects' categories
+with a macro F1 of 0.57 and puts a correct category first for 81 % of the projects. The limitations of
+the basic project still apply (single split, partly circular labels), plus one more: the thresholds are
+tuned on a validation set where several classes have very few positives.
+
+## 8. Future work
+
+- **More fine-tuning epochs and a class-weighted BCE** (`pos_weight`) for the multi-label BERT, whose
+  validation F1 was still rising.
 - **Hierarchical classification.** Predict level 1 first and then level 2 conditioned on it, and
   compare with the flat classifier.
 - **Zero-shot and few-shot classification with an LLM** served locally (Qwen, Mistral, Gemma),
@@ -376,7 +480,7 @@ These would be the natural next steps:
   duration, country, number of countries) with the text one and with one that combines both.
 - **Other contextual models**, such as SciBERT, which is specialized in scientific text.
 
-## 6. Authorship and sources
+## 9. Authorship and sources
 
 - Data: CORDIS, EU open data portal, through the course material.
 - The spaCy preprocessing pipeline and the TF-IDF and Word2Vec scheme follow the examples in
