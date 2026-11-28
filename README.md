@@ -14,12 +14,11 @@ text representations (TF-IDF, Word2Vec and BERT contextual embeddings), two fami
 1. [Problem](#1-problem)
 2. [Data](#2-data)
 3. [Repository structure](#3-repository-structure)
-4. [Installation and usage](#4-installation-and-usage)
-5. [Methodology](#5-methodology)
-6. [Results](#6-results)
-7. [Conclusions and limitations](#7-conclusions-and-limitations)
-8. [Future work (extension not implemented)](#8-future-work-extension-not-implemented)
-9. [Authorship and sources](#9-authorship-and-sources)
+4. [Methodology](#5-methodology)
+5. [Results](#6-results)
+6. [Conclusions and limitations](#7-conclusions-and-limitations)
+7. [Future work (extension not implemented)](#8-future-work-extension-not-implemented)
+8. [Authorship and sources](#9-authorship-and-sources)
 
 ---
 
