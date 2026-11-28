@@ -1,413 +1,409 @@
-# Proyecto TD: clasificación temática de proyectos H2020 (CORDIS)
+# Proyecto TD: thematic classification of H2020 research projects (CORDIS)
 
-Proyecto final de **Tratamiento de Datos** (Máster en Ingeniería de Telecomunicación).
-Clasificamos los proyectos de investigación financiados por la Comisión Europea dentro de
-**Horizonte 2020** en su área científica (categoría **EuroSciVoc de nivel 2**) a partir únicamente del
-**resumen** del proyecto. Para ello comparamos tres representaciones del texto (TF-IDF, Word2Vec y
-embeddings contextuales de BERT), dos familias de clasificadores (regresión logística y una red neuronal
-en PyTorch) y un BERT ajustado con *fine-tuning*.
+Final project for **Data Processing** (Master in Telecommunication Engineering).
+We classify the research projects funded by the European Commission under **Horizon 2020** into their
+scientific area (**level-2 EuroSciVoc category**) using only the project **abstract**. We compare three
+text representations (TF-IDF, Word2Vec and BERT contextual embeddings), two families of classifiers
+(logistic regression and a PyTorch neural network) and a fine-tuned BERT.
 
-> Si buscas una explicación más divulgativa, paso a paso, consulta
-> [`docs/explicacion_practica.md`](docs/explicacion_practica.md).
+> For a gentler, step-by-step explanation of the project see
+> [`docs/project_explained.md`](docs/project_explained.md).
 
-## Índice
+## Contents
 
-1. [Problema](#1-problema)
-2. [Datos](#2-datos)
-3. [Estructura del repositorio](#3-estructura-del-repositorio)
-4. [Instalación y ejecución](#4-instalación-y-ejecución)
-5. [Metodología](#5-metodología)
-6. [Resultados](#6-resultados)
-7. [Conclusiones y limitaciones](#7-conclusiones-y-limitaciones)
-8. [Trabajo futuro (extensión no implementada)](#8-trabajo-futuro-extensión-no-implementada)
-9. [Autoría y fuentes](#9-autoría-y-fuentes)
+1. [Problem](#1-problem)
+2. [Data](#2-data)
+3. [Repository structure](#3-repository-structure)
+4. [Installation and usage](#4-installation-and-usage)
+5. [Methodology](#5-methodology)
+6. [Results](#6-results)
+7. [Conclusions and limitations](#7-conclusions-and-limitations)
+8. [Future work (extension not implemented)](#8-future-work-extension-not-implemented)
+9. [Authorship and sources](#9-authorship-and-sources)
 
 ---
 
-## 1. Problema
+## 1. Problem
 
-Cada proyecto H2020 tiene uno o varios términos de **EuroSciVoc**, una taxonomía jerárquica de
-hasta seis niveles. Siguiendo el enunciado, el problema se fija así:
+Each H2020 project carries one or more terms from **EuroSciVoc**, a hierarchical taxonomy with up
+to six levels. Following the assignment, the problem is fixed as follows:
 
-- **Objetivo: nivel 2 de la jerarquía.** Cada código se sube por la jerarquía hasta su antepasado de
-  nivel 2. Los códigos que no llegan a ese nivel se descartan.
-- **Una etiqueta por proyecto:** el **primer** código del proyecto que tenga un nivel 2 válido.
-- Los proyectos sin etiqueta válida se descartan. Se conservan **31.951 de 35.378 (90,31 %)**, que
-  coincide con el punto de control del enunciado.
-- Quedan **39 clases de nivel 2** y **6 de nivel 1**. El nivel 1 se usa como control (sección 6.5).
+- **Target: level 2 of the hierarchy.** Each code is walked up the hierarchy to its level-2 ancestor.
+  Codes that do not reach level 2 are discarded.
+- **One label per project:** the **first** code of the project with a valid level-2 ancestor.
+- Projects without a valid label are discarded. **31,951 of 35,378 (90.31 %)** are kept, matching the
+  control point in the assignment.
+- This leaves **39 level-2 classes** and **6 level-1 classes**. Level 1 is used as a control (section 6.5).
 
-Es un problema **multiclase y muy desbalanceado**. Además la etiqueta es en parte arbitraria, porque
-la mayoría de proyectos pertenece a varias áreas y nosotros solo damos por buena la primera.
+It is a **multi-class and highly unbalanced** problem. The label is also partly arbitrary, because
+most projects belong to several areas and we only accept the first one.
 
-## 2. Datos
+## 2. Data
 
-| Fichero | Contenido |
+| File | Content |
 |---|---|
-| `projects.xlsx` (~35 MB) | 35.378 proyectos: `projectID`, `acronym`, `title`, `summary`, fechas, coste, contribución UE, países, `euroSciVocCode`, publicaciones y patentes. |
-| `SciVocCodes.xlsx` | Para cada código EuroSciVoc, su ruta completa en la jerarquía (`full_path`). |
+| `projects.xlsx` (~35 MB) | 35,378 projects: `projectID`, `acronym`, `title`, `summary`, dates, cost, EU contribution, countries, `euroSciVocCode`, publications and patents. |
+| `SciVocCodes.xlsx` | For each EuroSciVoc code, its full path in the hierarchy (`full_path`). |
 
-**Los datos no están en el repositorio** por su tamaño. Para reproducir los resultados:
+**The data are not in the repository** because of their size. To reproduce the results:
 
-1. Descarga los dos ficheros Excel que proporciona la asignatura (en Aula Global, como
-   `H2020.zip`). Los datos originales proceden del portal de datos de la UE:
+1. Download the two Excel files provided by the course (on Aula Global, as `H2020.zip`). The
+   original data come from the EU open data portal:
    <https://data.europa.eu/data/datasets/cordish2020projects>.
-2. Crea una carpeta `H2020/` en la raíz del repositorio y coloca dentro `projects.xlsx` y
-   `SciVocCodes.xlsx`. La ruta se puede cambiar en la variable `DATA_DIR` de la segunda celda del
-   notebook (por ejemplo, para leerlos desde Google Drive en Colab).
+2. Create an `H2020/` folder at the root of the repository and put `projects.xlsx` and
+   `SciVocCodes.xlsx` inside. The path can be changed in the `DATA_DIR` variable in the second cell
+   of the notebook (for example, to read them from Google Drive on Colab).
 
-## 3. Estructura del repositorio
+## 3. Repository structure
 
 ```
 proyecto-TD/
-├── ProyectoTD.ipynb            # Notebook principal: todo el pipeline, de los datos a la evaluación
-├── README.md                   # Este informe
-├── requirements.txt            # Dependencias
+├── ProyectoTD.ipynb            # Main notebook: the whole pipeline, from the data to the evaluation
+├── README.md                   # This report
+├── requirements.txt            # Dependencies
 ├── docs/
-│   └── explicacion_practica.md # Explicación divulgativa del proyecto
+│   ├── project_explained.md    # Plain-language explanation of the project (English)
+│   └── explicacion_practica.md # The same explanation in Spanish
 ├── presentacion/
-│   ├── ProyectoTD.pptx         # Diapositivas de la presentación (con notas del orador)
-│   └── build_presentacion.py   # Genera el .pptx a partir de figures/ y results/
-├── figures/                    # Figuras generadas por el notebook (usadas aquí y en la presentación)
+│   ├── ProyectoTD.pptx         # Presentation slides (with speaker notes)
+│   └── build_presentacion.py   # Generates the .pptx from figures/ and results/
+├── figures/                    # Figures generated by the notebook (used here and in the slides)
 ├── results/
-│   ├── results.csv             # Métricas de validación y test de todos los modelos
-│   └── preds/                  # Predicciones de test de cada modelo (.npy)
-├── H2020/                      # (no incluido) datos de entrada
-└── artifacts/                  # (no incluido) ficheros intermedios: particiones, matrices, embeddings
+│   ├── results.csv             # Validation and test metrics of every model
+│   ├── finetune_history_L2.csv # Per-epoch validation history of the fine-tuned BERT
+│   └── preds/                  # Test predictions of every model (.npy)
+├── H2020/                      # (not included) input data
+└── artifacts/                  # (not included) intermediate files: splits, matrices, embeddings
 ```
 
-## 4. Instalación y ejecución
+## 4. Installation and usage
 
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate     Linux/Mac: source .venv/bin/activate
 pip install -r requirements.txt
 python -m spacy download en_core_web_sm
-jupyter notebook ProyectoTD.ipynb      # o: jupyter nbconvert --to notebook --execute ProyectoTD.ipynb
+jupyter notebook ProyectoTD.ipynb      # or: jupyter nbconvert --to notebook --execute ProyectoTD.ipynb
 ```
 
-- **Con GPU** (recomendado, por ejemplo Google Colab con una T4), el notebook se ejecuta entero,
-  fine-tuning incluido, en aproximadamente 1-1,5 h.
-- **Sin GPU**, todo funciona salvo el fine-tuning, que en CPU tardaría días. La variable
-  `RUN_FINETUNE` se desactiva sola y la sección 9 carga las predicciones guardadas en
-  `results/preds/` (obtenidas en Colab). Si no las encuentra, se salta esa sección y el resto
-  continúa. Los embeddings de BERT congelado tardan entre 1 y 2 h en CPU, y se guardan en
-  `artifacts/` para no tener que recalcularlos.
-- Todas las partes aleatorias usan la semilla `SEED = 42`: la partición, Word2Vec (con
-  `workers=1`), PyTorch y Hugging Face.
+- **With a GPU** (recommended, for example Google Colab with a T4), the whole notebook, fine-tuning
+  included, runs in about 1-1.5 h.
+- **Without a GPU**, everything runs except the fine-tuning, which would take days on a CPU.
+  `RUN_FINETUNE` switches itself off and section 9 loads the predictions saved in `results/preds/`
+  (obtained on Colab). If they are missing, that section is skipped and the rest continues. The
+  frozen-BERT embeddings take several hours on a CPU; they are cached in `artifacts/bert_raw.npz` so
+  they are only computed once.
+- Every random step uses the seed `SEED = 42`: the split, Word2Vec (with `workers=1`), PyTorch and
+  Hugging Face.
 
-## 5. Metodología
+## 5. Methodology
 
-### 5.1 Análisis exploratorio
+### 5.1 Exploratory analysis
 
-Descripción de variables, tipos y valores nulos, distribución de las clases, longitud de los
-resúmenes, proyectos por año y por país, términos más frecuentes, nube de palabras y palabras
-características de algunas clases (sección 6.1).
+Variables, data types and missing values, class distribution, abstract length, projects per year
+and per country, most frequent terms, word cloud and characteristic words of some classes
+(section 6.1).
 
-### 5.2 Partición train / validación / test
+### 5.2 Train / validation / test split
 
-Partición **estratificada** por la etiqueta de nivel 2, con `random_state=42`:
+**Stratified** split by the level-2 label, with `random_state=42`:
 
-| Partición | Proyectos | % |
+| Split | Projects | % |
 |---|---|---|
-| Entrenamiento | 22.365 | 70 % |
-| Validación | 4.793 | 15 % |
-| Test | 4.793 | 15 % |
+| Train | 22,365 | 70 % |
+| Validation | 4,793 | 15 % |
+| Test | 4,793 | 15 % |
 
-Todos los hiperparámetros se eligen con el **F1 macro en validación**. El test se usa **una sola vez**
-por modelo, ya elegido. Todo lo que se aprende de los datos (vocabulario, IDF, Word2Vec y
-escaladores) se ajusta **solo con train** y después se aplica a validación y test. Usamos una
-partición fija de validación en lugar de validación cruzada por coste computacional (BERT y MLP).
-Con 4.793 proyectos de validación la estimación es suficientemente estable.
+Every hyperparameter is chosen with the **validation macro F1**. The test set is used **only once**
+per model, after it has been chosen. Everything learned from the data (vocabulary, IDF, Word2Vec and
+scalers) is fitted **on train only** and then applied to validation and test. We use a fixed
+validation split instead of cross-validation for computational reasons (BERT and the MLP). With
+4,793 validation projects the estimate is stable enough.
 
-### 5.3 Preprocesado (para TF-IDF y Word2Vec)
+### 5.3 Preprocessing (for TF-IDF and Word2Vec)
 
-Con **spaCy** (`en_core_web_sm`, sin *parser* ni NER): tokenización, **lematización**, paso a
-**minúsculas**, eliminación de **stopwords**, de tokens no alfabéticos (números y signos) y de tokens
-de 2 letras o menos. Ejemplo:
+With **spaCy** (`en_core_web_sm`, without parser or NER): tokenization, **lemmatization**,
+**lowercasing**, removal of **stopwords**, of non-alphabetic tokens (numbers, punctuation) and of
+tokens of 2 letters or fewer. Example:
 
 > *"The incidence of paediatric onset Inflammatory Bowel Diseases (PIBD) has risen dramatically…"*
 > → `incidence paediatric onset inflammatory bowel diseases pibd rise dramatically …`
 
-Para los embeddings contextuales se usa el **texto original**, sin preprocesar.
+The contextual embeddings use the **original text**, without preprocessing.
 
-### 5.4 Representaciones vectoriales
+### 5.4 Vector representations
 
-| Representación | Decisiones |
+| Representation | Decisions |
 |---|---|
-| **TF-IDF** | `TfidfVectorizer(min_df=5, max_df=0.5, sublinear_tf=True)`, solo unigramas. Se compararon en validación tres configuraciones: unigramas con min_df=5 (17.052 términos, F1 0,346), unigramas con min_df=2 (32.119, 0,345) y uni+bigramas con min_df=5 (111.268, 0,347). Como están empatadas, elegimos la más simple. `max_df=0.5` elimina el vocabulario de relleno del corpus (*project*, *research*). La matriz tiene un 0,63 % de casillas no nulas y se mantiene dispersa. |
-| **Word2Vec** | **Entrenado con nuestro corpus** (solo resúmenes de train ya limpios): skip-gram, dimensión 200, ventana 5, `min_count=5`, 10 épocas, 22.855 palabras con vector. El vector del documento es la **media** de los vectores de sus palabras. Las **palabras OOV se ignoran** (2,6 % en train y alrededor del 3,5 % en val/test). Solo un documento de validación se queda sin ninguna palabra conocida, y le asignamos un vector de ceros. Después se aplica `StandardScaler` ajustado con train. Como comprobación, las palabras más cercanas a *cancer* son *malignancy*, *prostate*, *breast*, *colorectal* y *tumour*. |
-| **BERT congelado** | `bert-base-uncased` como extractor de características, con los pesos fijos. Usamos **mean pooling** de la última capa, enmascarando el *padding* con la `attention_mask`, lo que da un vector de 768 dimensiones. Los resúmenes de más de **512 tokens se truncan**. Solo afecta al **0,09 %** (mediana de 367 tokens, máximo 838), así que no merece la pena trocearlos. Después se aplica `StandardScaler` ajustado con train. |
+| **TF-IDF** | `TfidfVectorizer(min_df=5, max_df=0.5, sublinear_tf=True)`, unigrams only. Three settings were compared on validation: unigrams with min_df=5 (17,052 terms, F1 0.346), unigrams with min_df=2 (32,119, 0.345) and uni+bigrams with min_df=5 (111,268, 0.347). Since they are tied, we keep the simplest one. `max_df=0.5` removes the corpus boilerplate (*project*, *research*). The matrix has 0.63 % non-zero entries and is kept sparse. |
+| **Word2Vec** | **Trained on our corpus** (only the clean training abstracts): skip-gram, dimension 200, window 5, `min_count=5`, 10 epochs, 22,855 words with a vector. The document vector is the **mean** of the vectors of its words. **OOV words are ignored** (2.6 % in train and about 3.5 % in val/test). Only one validation document is left without any known word; it gets a zero vector. A `StandardScaler` fitted on train is applied afterwards. As a sanity check, the nearest words to *cancer* are *malignancy*, *prostate*, *breast*, *colorectal* and *tumour*. |
+| **Frozen BERT** | `bert-base-uncased` as a feature extractor, with fixed weights. We use **mean pooling** of the last layer, masking the padding with the `attention_mask`, which gives a 768-dimensional vector. Abstracts longer than **512 tokens are truncated**. Only **0.09 %** are affected (median 367 tokens, maximum 838), so splitting them into chunks is not worth it. A `StandardScaler` fitted on train is applied afterwards. The embeddings were computed on a Colab GPU and cached. |
 
-### 5.5 Modelos
+### 5.5 Models
 
-| Modelo | Hiperparámetros buscados (en validación) |
+| Model | Hyperparameter search (on validation) |
 |---|---|
-| **Regresión logística** (scikit-learn) | `C` ∈ {0,01; 0,1; 1; 10; 100} × `class_weight` ∈ {None, balanced}: 10 combinaciones por representación. |
-| **MLP en PyTorch** | `Linear → ReLU → Dropout → Linear`, Adam (lr 1e-3, weight decay 1e-4), batch 128, entropía cruzada. Búsqueda de capa oculta ∈ {256, 512} × dropout ∈ {0,2; 0,5}. **Early stopping** sobre el F1 macro de validación (paciencia 4, máximo 40 épocas), restaurando la mejor época. |
-| **BERT con fine-tuning** (Hugging Face) | `bert-base-uncased` + capa de clasificación. Se reentrenan todos los pesos: lr 2e-5, 3 épocas, *warmup* del 10 %, weight decay 0,01, batch 16, fp16, máximo 512 tokens. Nos quedamos con la mejor época según el F1 macro de validación (`load_best_model_at_end`). Entrenado en una GPU T4 de Colab. |
+| **Logistic regression** (scikit-learn) | `C` ∈ {0.01, 0.1, 1, 10, 100} × `class_weight` ∈ {None, balanced}: 10 combinations per representation. |
+| **MLP in PyTorch** | `Linear → ReLU → Dropout → Linear`, Adam (lr 1e-3, weight decay 1e-4), batch 128, cross-entropy. Search over hidden size ∈ {256, 512} × dropout ∈ {0.2, 0.5}. **Early stopping** on the validation macro F1 (patience 4, at most 40 epochs), restoring the best epoch. |
+| **Fine-tuned BERT** (Hugging Face) | `bert-base-uncased` + a classification layer. All weights are retrained: lr 2e-5, 3 epochs, 10 % warmup, weight decay 0.01, batch 16, fp16, at most 512 tokens. We keep the best epoch by validation macro F1 (`load_best_model_at_end`). Trained on a Colab T4 GPU. |
 
-### 5.6 Métricas y significación
+### 5.6 Metrics and significance
 
-- **Métrica principal: F1 macro**, la media del F1 de las 39 clases, todas con el mismo peso. La
-  accuracy por sí sola no basta: con un desbalanceo de 404:1, un modelo puede ignorar las clases
-  pequeñas y aun así tener buena accuracy. Damos también la accuracy y el **F1 por clase**.
-- **Incertidumbre:** intervalo de confianza del 95 % del F1 macro en test por **bootstrap** (1.000
-  remuestreos). Como referencia, una accuracy de alrededor de 0,6 con n = 4.793 tiene un IC95 de
-  ±0,014.
-- **Criterio para comparar modelos:** **bootstrap emparejado**, que remuestrea los mismos proyectos
-  para los dos modelos. Una diferencia es significativa solo si su IC95 no contiene el 0. En la
-  práctica esto exige diferencias de F1 macro de más de unos **0,02**.
+- **Main metric: macro F1**, the mean of the F1 of the 39 classes, all with the same weight. Accuracy
+  alone is not enough: with a 404:1 imbalance, a model can ignore the small classes and still have
+  good accuracy. We also report accuracy and **per-class F1**.
+- **Uncertainty:** 95 % confidence interval of the test macro F1 by **bootstrap** (1,000 resamples).
+  As a reference, an accuracy of about 0.6 with n = 4,793 has a 95 % CI of ±0.014.
+- **Criterion for comparing models:** **paired bootstrap**, which resamples the same projects for both
+  models. A difference is significant only if its 95 % CI does not contain 0. In practice this
+  requires macro-F1 differences larger than about **0.02**.
 
-## 6. Resultados
+## 6. Results
 
-### 6.1 Análisis exploratorio
+### 6.1 Exploratory analysis
 
-![Distribución de clases](figures/class_distribution.png)
+![Class distribution](figures/class_distribution.png)
 
-- **Desbalanceo extremo.** La clase mayor, *biological sciences*, tiene 3.462 proyectos y la menor,
-  *other medical sciences*, solo 9, con apenas 6 en train. A nivel 1 domina *natural sciences*.
-- **Baseline de clase mayoritaria:** accuracy 0,108 y **F1 macro 0,005** a nivel 2. A nivel 1, accuracy
-  0,392 y F1 macro 0,094.
-- **Nulos:** solo en `masterCall` (58 %), `publicationID` (50 %), `patentID` (97 %) y 11 fechas. El
-  texto y la etiqueta están completos.
+- **Extreme imbalance.** The largest class, *biological sciences*, has 3,462 projects and the smallest,
+  *other medical sciences*, only 9, with just 6 in train. At level 1, *natural sciences* dominates.
+- **Majority-class baseline:** accuracy 0.108 and **macro F1 0.005** at level 2. At level 1, accuracy
+  0.392 and macro F1 0.094.
+- **Missing values:** only in `masterCall` (58 %), `publicationID` (50 %), `patentID` (97 %) and 11
+  dates. The text and the label are complete.
 
-| Longitud de los resúmenes | Proyectos por año | Proyectos por país coordinador |
+| Abstract length | Projects per year | Projects per coordinating country |
 |---|---|---|
 | ![](figures/summary_length.png) | ![](figures/projects_per_year.png) | ![](figures/projects_per_country.png) |
 
-- Los resúmenes tienen **265 palabras de media** (mediana 276; la mitad central está entre 257 y
-  289). La distribución es muy estrecha y cae de golpe por encima de unas 300 palabras, lo que apunta
-  a un límite de longitud en el formulario de solicitud.
-- La mayoría de proyectos empieza entre 2015 y 2021. Hay 57 países coordinadores, y los que más
-  coordinan son Reino Unido (5.024), España (3.926), Alemania, Francia e Italia.
+- Abstracts have **265 words on average** (median 276; the middle half lies between 257 and 289). The
+  distribution is very narrow and drops sharply above about 300 words, which suggests a length limit
+  in the application form.
+- Most projects start between 2015 and 2021. There are 57 coordinating countries; the most frequent
+  are the United Kingdom (5,024), Spain (3,926), Germany, France and Italy.
 
-![Nube de palabras](figures/wordcloud.png)
+![Word cloud](figures/wordcloud.png)
 
-Las palabras más frecuentes (*project*, *new*, *research*, *data*…) son de relleno, y eso justifica
-el `max_df=0.5` de TF-IDF. Por clase sí aparecen términos característicos: *cell*, *dna* y *molecular*
-en biología; *software* y *systems* en informática; *legal* y *rights* en derecho.
+The most frequent words (*project*, *new*, *research*, *data*…) are boilerplate, which justifies the
+TF-IDF `max_df=0.5`. Per class, characteristic terms do appear: *cell*, *dna* and *molecular* in
+biology; *software* and *systems* in computer science; *legal* and *rights* in law.
 
-### 6.2 Validación de hiperparámetros
+### 6.2 Hyperparameter validation
 
-![Curvas de validación de la regresión logística](figures/logreg_validation_curves.png)
+![Logistic regression validation curves](figures/logreg_validation_curves.png)
 
-Hiperparámetros elegidos: TF-IDF con C = 10 y `balanced`, BERT congelado con C = 0,01 y `balanced`, y
-Word2Vec con C = 1 y `None`. En TF-IDF y BERT, `class_weight="balanced"` mejora el F1 macro, que es lo
-esperable al dar más peso a las clases pequeñas. TF-IDF prefiere poca regularización, porque sus
-dimensiones son palabras con significado, y BERT congelado, mucha, porque sus 768 dimensiones son
-densas y redundantes. En TF-IDF la elección importa mucho: con mucha regularización y sin
-`balanced`, el modelo ignora las clases pequeñas y el F1 macro cae a 0,04. En Word2Vec y BERT las
-curvas son casi planas (entre 0,25 y 0,30), lo que indica que el límite está en la representación y
-no en el ajuste del clasificador.
+Chosen hyperparameters: TF-IDF with C = 10 and `balanced`, frozen BERT with C = 0.01 and `balanced`,
+and Word2Vec with C = 1 and `None`. With TF-IDF and BERT, `class_weight="balanced"` improves the macro
+F1, as expected when small classes get more weight. TF-IDF prefers little regularization, because its
+dimensions are meaningful words, while frozen BERT prefers a lot, because its 768 dimensions are dense
+and redundant. With TF-IDF the choice matters a lot: with strong regularization and no `balanced`,
+the model ignores the small classes and the macro F1 drops to 0.04. With Word2Vec and BERT the curves
+are almost flat (between 0.25 and 0.30), which indicates that the limit is the representation and not
+the tuning of the classifier.
 
-![Curvas de aprendizaje del MLP](figures/mlp_learning_curves.png)
+![MLP learning curves](figures/mlp_learning_curves.png)
 
-En el MLP, la pérdida de train sigue bajando mientras el F1 de validación se estanca a las pocas
-épocas. El *early stopping* corta ahí, antes de que el modelo sobreajuste.
+For the MLP, the training loss keeps decreasing while the validation F1 levels off after a few
+epochs. Early stopping cuts training there, before the model overfits.
 
-### 6.3 Comparación de representaciones y modelos (nivel 2)
+### 6.3 Comparison of representations and models (level 2)
 
-Ordenados por F1 macro en **validación**, que es el criterio con el que se elige el mejor modelo:
+Sorted by **validation** macro F1, which is the criterion used to choose the best model:
 
-| Modelo | F1 macro val | Accuracy test | **F1 macro test** | IC 95 % (test) |
+| Model | Val macro F1 | Test accuracy | **Test macro F1** | 95 % CI (test) |
 |---|---|---|---|---|
-| **LogReg + TF-IDF** | 0,391 | 0,500 | **0,383** | [0,360; 0,408] |
-| BERT fine-tuning ¹ | 0,360 | 0,581 | 0,369 | [0,353; 0,392] |
-| MLP + TF-IDF | 0,351 | 0,489 | 0,331 | [0,313; 0,356] |
-| MLP + Word2Vec | 0,315 | 0,473 | 0,321 | [0,301; 0,345] |
-| MLP + BERT congelado | 0,307 | 0,441 | 0,294 | [0,275; 0,316] |
-| LogReg + BERT congelado | 0,304 | 0,391 | 0,296 | [0,281; 0,312] |
-| LogReg + Word2Vec | 0,298 | 0,452 | 0,297 | [0,281; 0,318] |
-| Clase mayoritaria (baseline) | 0,005 | 0,108 | 0,005 | [0,005; 0,005] |
+| **LogReg + TF-IDF** | 0.391 | 0.500 | **0.383** | [0.360, 0.408] |
+| Fine-tuned BERT ¹ | 0.360 | 0.581 | 0.369 | [0.353, 0.392] |
+| MLP + TF-IDF | 0.351 | 0.489 | 0.331 | [0.313, 0.356] |
+| MLP + Word2Vec | 0.315 | 0.473 | 0.321 | [0.301, 0.345] |
+| MLP + frozen BERT | 0.307 | 0.441 | 0.294 | [0.275, 0.316] |
+| LogReg + frozen BERT | 0.304 | 0.391 | 0.296 | [0.281, 0.312] |
+| LogReg + Word2Vec | 0.298 | 0.452 | 0.297 | [0.281, 0.318] |
+| Majority class (baseline) | 0.005 | 0.108 | 0.005 | [0.005, 0.005] |
 
-¹ Ejecutado en una GPU T4 de Google Colab. En la ejecución local sin GPU el notebook carga sus
-predicciones guardadas (`results/preds/L2_finetuned_bert*.npy`). Curva por época en validación (F1
-macro): 0,273 → 0,332 → **0,360**, y se conserva la época 3.
+¹ Run on a Google Colab T4 GPU. In the local CPU-only run the notebook loads its saved predictions
+(`results/preds/L2_finetuned_bert*.npy`). Validation macro F1 per epoch: 0.273 → 0.332 → **0.360**;
+epoch 3 is kept.
 
-![Comparación de modelos](figures/model_comparison.png)
+![Model comparison](figures/model_comparison.png)
 
-**¿Qué diferencias son reales?** Bootstrap emparejado del mejor modelo (LogReg + TF-IDF) frente a
-cada uno de los demás (diferencia de F1 macro en test, IC 95 %):
+**Which differences are real?** Paired bootstrap of the best model (LogReg + TF-IDF) against each of
+the others (difference in test macro F1, 95 % CI):
 
-| LogReg + TF-IDF frente a… | Diferencia | IC 95 % | ¿Significativa? |
+| LogReg + TF-IDF vs… | Difference | 95 % CI | Significant? |
 |---|---|---|---|
-| BERT fine-tuning | +0,013 | [−0,011; +0,036] | **No** |
-| MLP + TF-IDF | +0,051 | [+0,034; +0,069] | Sí |
-| MLP + Word2Vec | +0,062 | [+0,041; +0,084] | Sí |
-| LogReg + Word2Vec | +0,086 | [+0,065; +0,108] | Sí |
-| LogReg + BERT congelado | +0,089 | [+0,067; +0,111] | Sí |
-| MLP + BERT congelado | +0,090 | [+0,065; +0,116] | Sí |
+| Fine-tuned BERT | +0.013 | [−0.011, +0.036] | **No** |
+| MLP + TF-IDF | +0.051 | [+0.034, +0.069] | Yes |
+| MLP + Word2Vec | +0.062 | [+0.041, +0.084] | Yes |
+| LogReg + Word2Vec | +0.086 | [+0.065, +0.108] | Yes |
+| LogReg + frozen BERT | +0.089 | [+0.067, +0.111] | Yes |
+| MLP + frozen BERT | +0.090 | [+0.065, +0.116] | Yes |
 
-**Lectura:**
+**Reading:**
 
-- **Todos los modelos superan con mucho la baseline** (0,005), pero el F1 macro se queda entre 0,29 y
-  0,38. No es un mal resultado, como se ve en la sección 6.4: buena parte del techo se debe a la
-  etiqueta.
-- **LogReg + TF-IDF y BERT con fine-tuning están empatados.** Su diferencia (+0,013) cae dentro del
-  intervalo. El fine-tuning tiene bastante más **accuracy** (0,581 frente a 0,500), es decir, acierta
-  más proyectos de las clases grandes, pero eso no se traduce en mejor F1 macro: no mejora en las
-  clases pequeñas. Un modelo lineal que se entrena en minutos en CPU empata con uno que necesita una GPU durante unos
-  40 minutos.
-- **TF-IDF es la mejor representación** con los dos clasificadores, y con diferencias significativas
-  (más de 0,05). Word2Vec y BERT congelado quedan empatados entre sí (≈0,29-0,32). Para asignar un
-  área, los **términos técnicos concretos** son la mejor pista. TF-IDF los conserva intactos, mientras
-  que promediar embeddings (Word2Vec, mean pooling de BERT) los diluye entre el vocabulario general del
-  resumen. BERT congelado, además, no se ha entrenado para esta tarea, y el salto de 0,296 a 0,369 al
-  hacer fine-tuning lo confirma.
-- **El MLP no mejora a la regresión logística**, y sobre TF-IDF es incluso peor: con 22.000
-  ejemplos y 17.000 dimensiones, el modelo lineal ya está bien regularizado y la capa oculta solo
-  añade varianza.
+- **Every model beats the baseline by far** (0.005), but the macro F1 stays between 0.29 and 0.38.
+  That is not a bad result, as section 6.4 shows: a large part of the ceiling comes from the label.
+- **LogReg + TF-IDF and the fine-tuned BERT are tied.** Their difference (+0.013) falls inside the
+  interval. Fine-tuning has a much higher **accuracy** (0.581 vs. 0.500), i.e. it gets more projects
+  of the large classes right, but this does not translate into a better macro F1: it does not improve
+  on the small classes. A linear model trained in minutes on a CPU ties with one that needs a GPU for
+  about 40 minutes.
+- **TF-IDF is the best representation** with both classifiers, with significant differences (more than
+  0.05). Word2Vec and frozen BERT are tied with each other (≈0.29-0.32). To assign an area, **specific
+  technical terms** are the best clue. TF-IDF keeps them intact, while averaging embeddings (Word2Vec,
+  BERT mean pooling) dilutes them among the general vocabulary of the abstract. Frozen BERT, moreover,
+  was not trained for this task, and the jump from 0.296 to 0.369 after fine-tuning confirms it.
+- **The MLP does not improve on logistic regression**, and on TF-IDF it is even worse: with 22,000
+  examples and 17,000 dimensions, the linear model is already well regularized and the hidden layer
+  only adds variance.
 
-### 6.4 Resultados por clase, matriz de confusión y análisis de errores
+### 6.4 Per-class results, confusion matrix and error analysis
 
-**F1 por clase (LogReg + TF-IDF, test).** Hay una gran dispersión entre clases:
+**Per-class F1 (LogReg + TF-IDF, test).** The spread between classes is large:
 
-| Peores clases | F1 | n test | | Mejores clases | F1 | n test |
+| Worst classes | F1 | n test | | Best classes | F1 | n test |
 |---|---|---|---|---|---|---|
-| environmental biotechnology | 0,00 | 5 | | physical sciences | 0,59 | 392 |
-| other medical sciences | 0,00 | 1 | | philosophy, ethics and religion | 0,59 | 35 |
-| media and communications | 0,00 | 6 | | biological sciences | 0,58 | 519 |
-| veterinary sciences | 0,00 | 4 | | clinical medicine | 0,58 | 283 |
-| other humanities | 0,12 | 9 | | medical biotechnology | 0,56 | 106 |
-| chemical engineering | 0,17 | 20 | | environmental engineering | 0,55 | 304 |
-| medical engineering | 0,21 | 19 | | social geography | 0,55 | 172 |
+| environmental biotechnology | 0.00 | 5 | | physical sciences | 0.59 | 392 |
+| other medical sciences | 0.00 | 1 | | philosophy, ethics and religion | 0.59 | 35 |
+| media and communications | 0.00 | 6 | | biological sciences | 0.58 | 519 |
+| veterinary sciences | 0.00 | 4 | | clinical medicine | 0.58 | 283 |
+| other humanities | 0.12 | 9 | | medical biotechnology | 0.56 | 106 |
+| chemical engineering | 0.17 | 20 | | environmental engineering | 0.55 | 304 |
+| medical engineering | 0.21 | 19 | | social geography | 0.55 | 172 |
 
-![F1 por clase frente a tamaño](figures/f1_vs_class_size.png)
+![Per-class F1 vs. class size](figures/f1_vs_class_size.png)
 
-- **Las clases con menos de unos 20 proyectos de test son las que fallan**, y su F1 tiene además un
-  error enorme (con 1-6 ejemplos, un solo acierto cambia el F1 de 0 a 0,3). Esas clases pesan 1/39
-  cada una en el F1 macro, y explican buena parte de la distancia entre accuracy y F1 macro.
-- El tamaño no lo explica todo. *health sciences* tiene 92 proyectos de test y solo F1 = 0,28,
-  porque se solapa con *clinical medicine* y *basic medicine*. Lo mismo ocurre con categorías "cajón"
-  como *other engineering and technologies*. En cambio *philosophy, ethics and religion*, con 35, tiene
-  0,59 porque su vocabulario es muy distintivo.
+- **Classes with fewer than about 20 test projects are the ones that fail**, and their F1 is also very
+  noisy (with 1-6 examples, a single hit moves the F1 from 0 to 0.3). Each of those classes weighs 1/39
+  in the macro F1, and they explain much of the gap between accuracy and macro F1.
+- Size does not explain everything. *health sciences* has 92 test projects and only F1 = 0.28, because
+  it overlaps with *clinical medicine* and *basic medicine*. The same happens with catch-all categories
+  such as *other engineering and technologies*. On the other hand, *philosophy, ethics and religion*,
+  with 35, reaches 0.59 because its vocabulary is very distinctive.
 
-![Matriz de confusión](figures/confusion_matrix.png)
+![Confusion matrix](figures/confusion_matrix.png)
 
-La matriz está normalizada por filas y ordenada por categoría de nivel 1, de modo que las clases
-hermanas forman bloques sobre la diagonal.
+The matrix is row-normalized and ordered by level-1 category, so sibling classes form blocks along
+the diagonal.
 
-**¿Dónde fallan los modelos?** Medimos dos cosas sobre los errores de test:
+**Where do the models fail?** We measure two things on the test errors:
 
-| Modelo | Errores | Entre hermanas (mismo nivel 1) | La predicción es **otra etiqueta del proyecto** | Accuracy estricta → «relajada» |
+| Model | Errors | Between siblings (same level 1) | Prediction is **another label of the project** | Strict → "relaxed" accuracy |
 |---|---|---|---|---|
-| **LogReg + TF-IDF** | 2.395 (50,0 %) | 34,9 % | **49,7 %** | 50,0 % → **74,9 %** |
-| BERT fine-tuning | 2.009 (41,9 %) | 34,6 % | **54,8 %** | 58,1 % → **81,0 %** |
-| MLP + TF-IDF | 2.450 (51,1 %) | 34,9 % | 46,3 % | 48,9 % → 72,6 % |
-| LogReg + BERT congelado | 2.917 (60,9 %) | 35,6 % | 38,8 % | 39,1 % → 62,8 % |
-| *Referencia al azar* | | *21,6 %* | | |
+| **LogReg + TF-IDF** | 2,395 (50.0 %) | 34.9 % | **49.7 %** | 50.0 % → **74.9 %** |
+| Fine-tuned BERT | 2,009 (41.9 %) | 34.6 % | **54.8 %** | 58.1 % → **81.0 %** |
+| MLP + TF-IDF | 2,450 (51.1 %) | 34.9 % | 46.3 % | 48.9 % → 72.6 % |
+| LogReg + frozen BERT | 2,917 (60.9 %) | 35.6 % | 38.8 % | 39.1 % → 62.8 % |
+| *Random reference* | | *21.6 %* | | |
 
-- **La mitad de los errores no son errores de verdad.** En el 50-55 % de los fallos de los mejores
-  modelos, la clase predicha es **otra de las categorías de nivel 2 que el proyecto también tiene**,
-  pero que no es la primera. Si se acepta cualquiera de las etiquetas del proyecto, la accuracy de
-  LogReg + TF-IDF sube del 50 % al 75 %, y la del fine-tuning, del 58 % al 81 %. Este es el número
-  más importante del trabajo: **gran parte del error se debe a la ambigüedad de la etiqueta y no a un
-  fallo del modelo**, como anticipaba el enunciado.
-- **Los mejores modelos son también los que más se "equivocan bien"**, con un porcentaje mayor de
-  errores que son otra etiqueta válida. Los modelos malos (BERT congelado) tienen más errores
-  "genuinos".
-- **Confusiones entre hermanas.** Alrededor del 35 % de los errores ocurre dentro de la misma rama de
-  nivel 1, frente al 21,6 % que saldría si el modelo se equivocase al azar (proporcional al tamaño de
-  las clases). Los errores están estructurados por la taxonomía.
-- Las **confusiones más frecuentes** son razonables: *biological sciences* → *basic medicine* (43) y
-  → *clinical medicine* (37), *basic medicine* ↔ *clinical medicine*, *computer and information
-  sciences* ↔ *electrical engineering* (36 y 34) y *chemical sciences* → *physical sciences*. Varias de
-  ellas cruzan ramas de nivel 1 (biología es *natural sciences* y medicina es *medical and health
-  sciences*, por ejemplo) aunque temáticamente son áreas vecinas. Es decir, la taxonomía no siempre
-  pone juntas a las áreas que se parecen en el texto.
+- **Half of the errors are not real errors.** In 50-55 % of the mistakes of the best models, the
+  predicted class is **another level-2 category that the project also has**, just not the first one.
+  If any of the project's labels is accepted, the accuracy of LogReg + TF-IDF rises from 50 % to 75 %,
+  and that of the fine-tuned BERT from 58 % to 81 %. This is the most important number of the work:
+  **a large part of the error comes from the ambiguity of the label, not from a failure of the
+  model**, as the assignment anticipated.
+- **The best models are also the ones that "fail well" the most**, with a larger share of errors that
+  are another valid label. Weak models (frozen BERT) have more "genuine" errors.
+- **Sibling confusions.** About 35 % of the errors happen inside the same level-1 branch, compared with
+  the 21.6 % expected if the model made mistakes at random (proportionally to class size). The errors
+  are structured by the taxonomy.
+- The **most frequent confusions** are sensible: *biological sciences* → *basic medicine* (43) and →
+  *clinical medicine* (37), *basic medicine* ↔ *clinical medicine*, *computer and information
+  sciences* ↔ *electrical engineering* (36 and 34) and *chemical sciences* → *physical sciences*.
+  Several of them cross level-1 branches (biology is *natural sciences* and medicine is *medical and
+  health sciences*, for example) even though the areas are neighbours in content. In other words, the
+  taxonomy does not always put together the areas that look alike in the text.
 
-### 6.5 Nivel 1 de la jerarquía (6 clases)
+### 6.5 Level 1 of the hierarchy (6 classes)
 
-Repetimos **la mejor configuración (LogReg + TF-IDF)** y, para poder comparar el orden de las
-representaciones, también el resto de combinaciones, con las 6 clases de nivel 1 y el mismo protocolo
-(los hiperparámetros se vuelven a elegir en validación). El fine-tuning a nivel 1 no se repitió
-(`RUN_FT_L1 = False`) porque no es la mejor configuración y cuesta otros 40 min de GPU.
+We repeat **the best configuration (LogReg + TF-IDF)** and, to compare the ranking of the
+representations, all the other combinations too, with the 6 level-1 classes and the same protocol
+(hyperparameters are chosen again on validation). Fine-tuning was not repeated at level 1
+(`RUN_FT_L1 = False`): it is not the best configuration and costs another 40 GPU minutes.
 
-| Modelo | F1 macro val | Accuracy test | **F1 macro test** | IC 95 % (test) |
+| Model | Val macro F1 | Test accuracy | **Test macro F1** | 95 % CI (test) |
 |---|---|---|---|---|
-| **LogReg + TF-IDF** | 0,616 | 0,661 | **0,618** | [0,600; 0,635] |
-| MLP + TF-IDF | 0,601 | 0,662 | 0,600 | [0,578; 0,622] |
-| MLP + Word2Vec | 0,600 | 0,668 | 0,601 | [0,579; 0,622] |
-| MLP + BERT congelado | 0,581 | 0,651 | 0,583 | [0,562; 0,604] |
-| LogReg + Word2Vec | 0,571 | 0,654 | 0,578 | [0,555; 0,598] |
-| LogReg + BERT congelado | 0,572 | 0,644 | 0,572 | [0,549; 0,594] |
-| Clase mayoritaria (baseline) | 0,094 | 0,392 | 0,094 | [0,091; 0,096] |
+| **LogReg + TF-IDF** | 0.616 | 0.661 | **0.618** | [0.600, 0.635] |
+| MLP + TF-IDF | 0.601 | 0.662 | 0.600 | [0.578, 0.622] |
+| MLP + Word2Vec | 0.600 | 0.668 | 0.601 | [0.579, 0.622] |
+| MLP + frozen BERT | 0.581 | 0.651 | 0.583 | [0.562, 0.604] |
+| LogReg + frozen BERT | 0.572 | 0.644 | 0.572 | [0.549, 0.594] |
+| LogReg + Word2Vec | 0.571 | 0.654 | 0.578 | [0.555, 0.598] |
+| Majority class (baseline) | 0.094 | 0.392 | 0.094 | [0.091, 0.096] |
 
-![Nivel 1 frente a nivel 2](figures/l1_vs_l2.png)
+![Level 1 vs. level 2](figures/l1_vs_l2.png)
 
-| Ranking de representaciones | Nivel 2 (39 clases) | Nivel 1 (6 clases) |
+| Ranking of representations | Level 2 (39 classes) | Level 1 (6 classes) |
 |---|---|---|
-| Regresión logística | TF-IDF > Word2Vec ≈ BERT | TF-IDF > Word2Vec ≈ BERT |
+| Logistic regression | TF-IDF > Word2Vec ≈ BERT | TF-IDF > Word2Vec ≈ BERT |
 | MLP | TF-IDF > Word2Vec > BERT | Word2Vec ≈ TF-IDF > BERT |
 
-- **El F1 macro sube de 0,38 a 0,62** al pasar a 6 clases, y la baseline también sube, de 0,005 a 0,094.
-- **¿Cambia el ranking?** Con regresión logística, no: TF-IDF sigue siendo la mejor representación.
-  Con el MLP, Word2Vec (0,601) pasa por delante de TF-IDF (0,600), pero la diferencia es de 0,001,
-  muy por debajo de la incertidumbre (±0,02), así que **no lo interpretamos como un cambio de orden**.
-- Lo que sí cambia es la **distancia**. A nivel 2, TF-IDF saca 0,05-0,09 de ventaja; a nivel 1, las
-  representaciones densas se quedan a 0,02-0,05. Distinguir 6 grandes ramas depende del tema general
-  del texto, que los embeddings promediados captan bien. Distinguir 39 áreas finas exige el detalle
-  léxico que conserva TF-IDF.
-- En la matriz de confusión de nivel 1 (en el notebook), *humanities* (0,83) y *medical and health
-  sciences* (0,81) son las ramas más fáciles. *natural sciences* (0,59) es la más difícil: se confunde
-  con *engineering and technology* (0,14) y con medicina (0,12).
+- **The macro F1 goes up from 0.38 to 0.62** with 6 classes, and the baseline also rises, from 0.005 to 0.094.
+- **Does the ranking change?** With logistic regression, no: TF-IDF remains the best representation.
+  With the MLP, Word2Vec (0.601) moves ahead of TF-IDF (0.600), but the difference is 0.001, far below
+  the uncertainty (±0.02), so **we do not read it as a change in the ranking**.
+- What does change is the **gap**. At level 2, TF-IDF leads by 0.05-0.09; at level 1, the dense
+  representations are only 0.02-0.05 behind. Telling 6 broad branches apart depends on the general
+  topic of the text, which averaged embeddings capture well. Telling 39 fine areas apart needs the
+  lexical detail that TF-IDF keeps.
+- In the level-1 confusion matrix (in the notebook), *humanities* (0.83) and *medical and health
+  sciences* (0.81) are the easiest branches. *natural sciences* (0.59) is the hardest: it is confused
+  with *engineering and technology* (0.14) and with medicine (0.12).
 
-## 7. Conclusiones y limitaciones
+## 7. Conclusions and limitations
 
-**Conclusiones**
+**Conclusions**
 
-1. **Lo simple funciona.** Una regresión logística sobre TF-IDF (F1 macro 0,383) es la mejor
-   configuración según validación, y está **estadísticamente empatada** con un BERT ajustado con
-   fine-tuning (0,369), que cuesta órdenes de magnitud más de cómputo.
-2. **El léxico manda en la clasificación fina.** TF-IDF supera de forma significativa a Word2Vec y a
-   BERT congelado a nivel 2. Con 6 clases la ventaja se reduce y el orden se mantiene (o empata).
-3. **El techo está en la etiqueta, no en el modelo.** Alrededor de la mitad de los errores de los
-   mejores modelos predice otra categoría que el proyecto también tiene. Si se acepta cualquiera de
-   sus etiquetas, la accuracy pasa del 50 % al 75 % (del 58 % al 81 % con fine-tuning). Los errores
-   restantes se concentran entre áreas hermanas o vecinas.
-4. **Las clases pequeñas son el punto débil.** Las clases con menos de unos 20 ejemplos de test tienen
-   F1 cercano a 0 y son las que más bajan el F1 macro.
+1. **Simple works.** A logistic regression on TF-IDF (macro F1 0.383) is the best configuration on
+   validation, and it is **statistically tied** with a fine-tuned BERT (0.369), which costs orders of
+   magnitude more compute.
+2. **Vocabulary rules fine-grained classification.** TF-IDF significantly outperforms Word2Vec and
+   frozen BERT at level 2. With 6 classes the advantage shrinks and the ranking holds (or ties).
+3. **The ceiling is in the label, not in the model.** About half of the errors of the best models
+   predict another category that the project also has. If any of its labels is accepted, the accuracy
+   goes from 50 % to 75 % (from 58 % to 81 % with fine-tuning). The remaining errors concentrate
+   between sibling or neighbouring areas.
+4. **Small classes are the weak spot.** Classes with fewer than about 20 test examples have an F1 close
+   to 0 and are the ones that pull the macro F1 down the most.
 
-**Limitaciones**
+**Limitations**
 
-- **Una sola partición** de validación y test, sin validación cruzada ni varias semillas, en
-  particular para el fine-tuning y el MLP. Las diferencias por debajo de unos 0,02 de F1 macro no son
-  interpretables.
-- **Las clases diminutas** (1-6 ejemplos de test) tienen un F1 muy ruidoso, y con ello también el F1
-  macro.
-- **Etiqueta parcialmente circular.** Según el enunciado, los términos EuroSciVoc se sugirieron con
-  herramientas de PLN sobre las propias descripciones (y después se validaron). Parte del acierto
-  podría deberse a cómo se generaron las etiquetas. No lo hemos cuantificado.
-- **Simplificación a una etiqueta.** Escoger "la primera" es arbitrario y penaliza al modelo por
-  respuestas razonables.
-- La búsqueda de hiperparámetros es **moderada** (rejillas pequeñas) y **no se ha explorado** otro
-  modelo contextual distinto de `bert-base-uncased`.
-- El fine-tuning se ejecutó en Colab (GPU) y el resto del notebook se volvió a ejecutar en CPU. Los
-  modelos de PyTorch (MLP) pueden variar ligeramente entre CPU y GPU aunque la semilla sea la misma.
+- **A single split** for validation and test, without cross-validation or several seeds, in
+  particular for the fine-tuning and the MLP. Differences below about 0.02 macro F1 cannot be
+  interpreted.
+- **The tiny classes** (1-6 test examples) have a very noisy F1, and so does the macro F1 because of them.
+- **Partly circular label.** According to the assignment, the EuroSciVoc terms were suggested by NLP
+  tools from the project descriptions themselves (and then validated by experts). Part of the success
+  could be due to how the labels were generated. We have not quantified this.
+- **Single-label simplification.** Picking "the first one" is arbitrary and penalizes the model for
+  sensible answers.
+- The hyperparameter search is **moderate** (small grids), and **no other** contextual model than
+  `bert-base-uncased` was explored.
+- The fine-tuning ran on Colab (GPU) and the rest of the notebook was re-run on a CPU. PyTorch models
+  (the MLP) can differ slightly between CPU and GPU even with the same seed.
 
-## 8. Trabajo futuro (extensión no implementada)
+## 8. Future work (extension not implemented)
 
-La **extensión** de la sección 5 del enunciado **no se ha implementado** en este repositorio. Estas
-serían las líneas naturales para continuar:
+The **extension** in section 5 of the assignment **has not been implemented** in this repository.
+These would be the natural next steps:
 
-- **Clasificación multietiqueta.** Recuperar todos los códigos de cada proyecto (sigmoide + BCE,
-  umbral por clase, *subset accuracy* y F1 micro/macro). Es la respuesta directa a la ambigüedad
-  medida en la sección 6.4.
-- **Clasificación jerárquica.** Predecir primero el nivel 1 y después el nivel 2 condicionado a él, y
-  compararla con el clasificador plano.
-- **Zero-shot y few-shot con un LLM** servido localmente (Qwen, Mistral, Gemma), evaluado sobre un
-  subconjunto del test, o con el *pipeline* NLI `zero-shot-classification` de Hugging Face.
-- **¿Qué aporta el texto?** Comparar un clasificador que use solo metadatos (coste, contribución,
-  duración, país, número de países) con el de texto y con uno que combine ambos.
-- **Otros modelos contextuales**, como SciBERT, especializado en texto científico.
+- **Multi-label classification.** Recover all the codes of each project (sigmoid + BCE, per-class
+  threshold, subset accuracy and micro/macro F1). It is the direct answer to the ambiguity measured
+  in section 6.4.
+- **Hierarchical classification.** Predict level 1 first and then level 2 conditioned on it, and
+  compare with the flat classifier.
+- **Zero-shot and few-shot classification with an LLM** served locally (Qwen, Mistral, Gemma),
+  evaluated on a subset of the test set, or with the Hugging Face NLI `zero-shot-classification` pipeline.
+- **What does the text add?** Compare a classifier that only uses metadata (cost, contribution,
+  duration, country, number of countries) with the text one and with one that combines both.
+- **Other contextual models**, such as SciBERT, which is specialized in scientific text.
 
-## 9. Autoría y fuentes
+## 9. Authorship and sources
 
-- Datos: CORDIS, portal de datos abiertos de la UE, a través del material de la asignatura.
-- El pipeline de preprocesado con spaCy y el esquema de TF-IDF y Word2Vec parten de los ejemplos
-  del Apéndice A del enunciado de la práctica.
-- Librerías: pandas, scikit-learn, spaCy, Gensim, PyTorch, Hugging Face Transformers/Datasets,
+- Data: CORDIS, EU open data portal, through the course material.
+- The spaCy preprocessing pipeline and the TF-IDF and Word2Vec scheme follow the examples in
+  Appendix A of the assignment.
+- Libraries: pandas, scikit-learn, spaCy, Gensim, PyTorch, Hugging Face Transformers/Datasets,
   matplotlib, wordcloud.
-- Modelo preentrenado: [`bert-base-uncased`](https://huggingface.co/bert-base-uncased) (Devlin et al., 2019).
-- Para organizar la documentación y la presentación se ha usado un asistente de IA
-  (Claude). 
+- Pretrained model: [`bert-base-uncased`](https://huggingface.co/bert-base-uncased) (Devlin et al., 2019).
+- An AI assistant was used to help organize the documentation and the
+  presentation. 
