@@ -23,3 +23,7 @@ run_log.txt
 # --- Material de la asignatura / borradores locales ---
 Final_Project_CORDIS.pdf
 tdClaude.ipynb
+
+# Extension: local logs and fine-tuning checkpoints
+ext_run_log.txt
+ft_multilabel/

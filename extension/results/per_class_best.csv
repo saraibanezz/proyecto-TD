@@ -1,0 +1,40 @@
+,F1,train positives,threshold
+agricultural biotechnology,0.5684210526315789,185,0.55
+"agriculture, forestry, and fisheries",0.688034188034188,1068,0.6
+animal and dairy science,0.5671641791044776,283,0.6
+arts,0.4444444444444444,318,0.7
+basic medicine,0.6838095238095238,2378,0.55
+biological sciences,0.7702573879885606,4890,0.6
+chemical engineering,0.3235294117647059,186,0.6
+chemical sciences,0.6030230708035004,2952,0.6
+civil engineering,0.4808362369337979,637,0.75
+clinical medicine,0.7714285714285715,2804,0.6
+computer and information sciences,0.6502890173410405,4554,0.5
+earth and related environmental sciences,0.581294964028777,1687,0.75
+economics and business,0.5105438401775805,2385,0.75
+educational sciences,0.5494505494505495,270,0.7
+"electrical engineering, electronic engineering, information engineering",0.5904761904761905,3137,0.75
+environmental biotechnology,0.41509433962264153,117,0.5
+environmental engineering,0.6968472109943411,2896,0.7
+health sciences,0.5528255528255528,1859,0.6
+history and archaeology,0.7444444444444445,727,0.7
+industrial biotechnology,0.49557522123893805,310,0.6
+languages and literature,0.7127659574468085,519,0.8
+law,0.663594470046083,470,0.55
+materials engineering,0.6172006745362564,1308,0.5
+mathematics,0.5555555555555556,1213,0.7
+mechanical engineering,0.6147186147186147,1239,0.8
+media and communications,0.3,122,0.65
+medical biotechnology,0.6401985111662531,1016,0.7
+medical engineering,0.43661971830985913,388,0.8
+nanotechnology,0.5955882352941176,589,0.6
+other engineering and technologies,0.5333333333333333,419,0.65
+other humanities,0.31746031746031744,134,0.65
+other medical sciences,0.3076923076923077,29,0.15
+"philosophy, ethics and religion",0.7239263803680982,331,0.85
+physical sciences,0.7079388201019665,3366,0.7
+political sciences,0.5714285714285714,1119,0.75
+psychology,0.4186046511627907,336,0.7
+social geography,0.6652267818574514,1080,0.7
+sociology,0.5389082462253194,2058,0.65
+veterinary sciences,0.2857142857142857,18,0.15
