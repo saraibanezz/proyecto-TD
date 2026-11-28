@@ -76,35 +76,17 @@ proyecto-TD/
 └── artifacts/                  # (not included) intermediate files: splits, matrices, embeddings
 ```
 
-## 4. Installation and usage
 
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate     Linux/Mac: source .venv/bin/activate
-pip install -r requirements.txt
-python -m spacy download en_core_web_sm
-jupyter notebook ProyectoTD.ipynb      # or: jupyter nbconvert --to notebook --execute ProyectoTD.ipynb
-```
 
-- **With a GPU** (recommended, for example Google Colab with a T4), the whole notebook, fine-tuning
-  included, runs in about 1-1.5 h.
-- **Without a GPU**, everything runs except the fine-tuning, which would take days on a CPU.
-  `RUN_FINETUNE` switches itself off and section 9 loads the predictions saved in `results/preds/`
-  (obtained on Colab). If they are missing, that section is skipped and the rest continues. The
-  frozen-BERT embeddings take several hours on a CPU; they are cached in `artifacts/bert_raw.npz` so
-  they are only computed once.
-- Every random step uses the seed `SEED = 42`: the split, Word2Vec (with `workers=1`), PyTorch and
-  Hugging Face.
+## 4. Methodology
 
-## 5. Methodology
-
-### 5.1 Exploratory analysis
+### 4.1 Exploratory analysis
 
 Variables, data types and missing values, class distribution, abstract length, projects per year
 and per country, most frequent terms, word cloud and characteristic words of some classes
 (section 6.1).
 
-### 5.2 Train / validation / test split
+### 4.2 Train / validation / test split
 
 **Stratified** split by the level-2 label, with `random_state=42`:
 
@@ -120,7 +102,7 @@ scalers) is fitted **on train only** and then applied to validation and test. We
 validation split instead of cross-validation for computational reasons (BERT and the MLP). With
 4,793 validation projects the estimate is stable enough.
 
-### 5.3 Preprocessing (for TF-IDF and Word2Vec)
+### 4.3 Preprocessing (for TF-IDF and Word2Vec)
 
 With **spaCy** (`en_core_web_sm`, without parser or NER): tokenization, **lemmatization**,
 **lowercasing**, removal of **stopwords**, of non-alphabetic tokens (numbers, punctuation) and of
@@ -131,7 +113,7 @@ tokens of 2 letters or fewer. Example:
 
 The contextual embeddings use the **original text**, without preprocessing.
 
-### 5.4 Vector representations
+### 4.4 Vector representations
 
 | Representation | Decisions |
 |---|---|
@@ -139,7 +121,7 @@ The contextual embeddings use the **original text**, without preprocessing.
 | **Word2Vec** | **Trained on our corpus** (only the clean training abstracts): skip-gram, dimension 200, window 5, `min_count=5`, 10 epochs, 22,855 words with a vector. The document vector is the **mean** of the vectors of its words. **OOV words are ignored** (2.6 % in train and about 3.5 % in val/test). Only one validation document is left without any known word; it gets a zero vector. A `StandardScaler` fitted on train is applied afterwards. As a sanity check, the nearest words to *cancer* are *malignancy*, *prostate*, *breast*, *colorectal* and *tumour*. |
 | **Frozen BERT** | `bert-base-uncased` as a feature extractor, with fixed weights. We use **mean pooling** of the last layer, masking the padding with the `attention_mask`, which gives a 768-dimensional vector. Abstracts longer than **512 tokens are truncated**. Only **0.09 %** are affected (median 367 tokens, maximum 838), so splitting them into chunks is not worth it. A `StandardScaler` fitted on train is applied afterwards. The embeddings were computed on a Colab GPU and cached. |
 
-### 5.5 Models
+### 4.5 Models
 
 | Model | Hyperparameter search (on validation) |
 |---|---|
@@ -147,7 +129,7 @@ The contextual embeddings use the **original text**, without preprocessing.
 | **MLP in PyTorch** | `Linear → ReLU → Dropout → Linear`, Adam (lr 1e-3, weight decay 1e-4), batch 128, cross-entropy. Search over hidden size ∈ {256, 512} × dropout ∈ {0.2, 0.5}. **Early stopping** on the validation macro F1 (patience 4, at most 40 epochs), restoring the best epoch. |
 | **Fine-tuned BERT** (Hugging Face) | `bert-base-uncased` + a classification layer. All weights are retrained: lr 2e-5, 3 epochs, 10 % warmup, weight decay 0.01, batch 16, fp16, at most 512 tokens. We keep the best epoch by validation macro F1 (`load_best_model_at_end`). Trained on a Colab T4 GPU. |
 
-### 5.6 Metrics and significance
+### 4.6 Metrics and significance
 
 - **Main metric: macro F1**, the mean of the F1 of the 39 classes, all with the same weight. Accuracy
   alone is not enough: with a 404:1 imbalance, a model can ignore the small classes and still have
@@ -158,9 +140,9 @@ The contextual embeddings use the **original text**, without preprocessing.
   models. A difference is significant only if its 95 % CI does not contain 0. In practice this
   requires macro-F1 differences larger than about **0.02**.
 
-## 6. Results
+## 5. Results
 
-### 6.1 Exploratory analysis
+### 5.1 Exploratory analysis
 
 ![Class distribution](figures/class_distribution.png)
 
@@ -187,7 +169,7 @@ The most frequent words (*project*, *new*, *research*, *data*…) are boilerplat
 TF-IDF `max_df=0.5`. Per class, characteristic terms do appear: *cell*, *dna* and *molecular* in
 biology; *software* and *systems* in computer science; *legal* and *rights* in law.
 
-### 6.2 Hyperparameter validation
+### 5.2 Hyperparameter validation
 
 ![Logistic regression validation curves](figures/logreg_validation_curves.png)
 
@@ -205,7 +187,7 @@ the tuning of the classifier.
 For the MLP, the training loss keeps decreasing while the validation F1 levels off after a few
 epochs. Early stopping cuts training there, before the model overfits.
 
-### 6.3 Comparison of representations and models (level 2)
+### 5.3 Comparison of representations and models (level 2)
 
 Sorted by **validation** macro F1, which is the criterion used to choose the best model:
 
@@ -256,7 +238,7 @@ the others (difference in test macro F1, 95 % CI):
   examples and 17,000 dimensions, the linear model is already well regularized and the hidden layer
   only adds variance.
 
-### 6.4 Per-class results, confusion matrix and error analysis
+### 5.4 Per-class results, confusion matrix and error analysis
 
 **Per-class F1 (LogReg + TF-IDF, test).** The spread between classes is large:
 
@@ -313,7 +295,7 @@ the diagonal.
   health sciences*, for example) even though the areas are neighbours in content. In other words, the
   taxonomy does not always put together the areas that look alike in the text.
 
-### 6.5 Level 1 of the hierarchy (6 classes)
+### 5.5 Level 1 of the hierarchy (6 classes)
 
 We repeat **the best configuration (LogReg + TF-IDF)** and, to compare the ranking of the
 representations, all the other combinations too, with the 6 level-1 classes and the same protocol
@@ -349,7 +331,7 @@ representations, all the other combinations too, with the 6 level-1 classes and 
   sciences* (0.81) are the easiest branches. *natural sciences* (0.59) is the hardest: it is confused
   with *engineering and technology* (0.14) and with medicine (0.12).
 
-## 7. Conclusions and limitations
+## 6. Conclusions and limitations
 
 **Conclusions**
 
@@ -381,7 +363,7 @@ representations, all the other combinations too, with the 6 level-1 classes and 
 - The fine-tuning ran on Colab (GPU) and the rest of the notebook was re-run on a CPU. PyTorch models
   (the MLP) can differ slightly between CPU and GPU even with the same seed.
 
-## 8. Future work (extension not implemented)
+## 7. Future work (extension not implemented)
 
 The **extension** in section 5 of the assignment **has not been implemented** in this repository.
 These would be the natural next steps:
@@ -397,7 +379,7 @@ These would be the natural next steps:
   duration, country, number of countries) with the text one and with one that combines both.
 - **Other contextual models**, such as SciBERT, which is specialized in scientific text.
 
-## 9. Authorship and sources
+## 6. Authorship and sources
 
 - Data: CORDIS, EU open data portal, through the course material.
 - The spaCy preprocessing pipeline and the TF-IDF and Word2Vec scheme follow the examples in
