@@ -1,0 +1,25 @@
+# --- Datos pesados (no se suben; ver README, sección "Datos") ---
+H2020/
+H2020.zip
+projects.xlsx
+*.xlsx
+*.zip
+
+# --- Ficheros intermedios generados por el notebook ---
+artifacts/
+*.pkl
+*.npz
+ft_l1/
+ft_l2/
+
+# --- Entorno y cachés ---
+.venv/
+venv/
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+run_log.txt
+
+# --- Material de la asignatura / borradores locales ---
+Final_Project_CORDIS.pdf
+tdClaude.ipynb

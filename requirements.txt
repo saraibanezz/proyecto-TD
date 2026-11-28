@@ -1,0 +1,17 @@
+# Probado con Python 3.11 (local, CPU) y en Google Colab (GPU T4)
+pandas>=2.0
+openpyxl>=3.1
+numpy>=1.26
+scipy>=1.11
+matplotlib>=3.8
+scikit-learn>=1.4
+wordcloud>=1.9
+spacy>=3.7
+gensim>=4.3
+torch>=2.2
+transformers>=4.40
+datasets>=2.18
+accelerate>=0.30
+jupyter
+# Modelo de spaCy (se instala aparte):
+#   python -m spacy download en_core_web_sm
