@@ -49,8 +49,18 @@ Outside Colab, the notebook reads `H2020/` and `artifacts/` from the repository 
 md("## 0 - Setup: data from Google Drive, output folders")
 
 code(r'''
-import sys, os, ast, json, copy, itertools, time
+import sys, os, ast, json, copy, itertools, time, warnings
 IN_COLAB = "google.colab" in sys.modules
+
+# Keep the output clean: Hugging Face prints informational warnings (anonymous Hub access, the
+# expected "LOAD REPORT" when a classification head is added to BERT) and download progress bars.
+# They do not affect the results, so they are silenced before the libraries are imported.
+os.environ["HF_HUB_VERBOSITY"] = "error"
+os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+warnings.filterwarnings("ignore", message=".*unauthenticated requests.*")
+warnings.filterwarnings("ignore", message=".*pin_memory.*")
 
 if IN_COLAB:
     # Gensim is not preinstalled on Colab
@@ -92,6 +102,9 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.metrics import f1_score, accuracy_score, hamming_loss
+import transformers, datasets
+transformers.logging.set_verbosity_error()
+datasets.disable_progress_bars()
 
 SEED = 42
 np.random.seed(SEED)
@@ -498,7 +511,8 @@ md(r'''
 `bert-base-uncased` with a 39-output head and `problem_type="multi_label_classification"` (sigmoid +
 BCE). Same settings as in the basic project: lr 2e-5, 3 epochs, 10 % warmup, weight decay 0.01, best
 epoch by validation macro F1 (at threshold 0.5 during training; the final thresholds are tuned on
-validation afterwards). About 30-40 min on a Colab T4. Without a GPU, saved probabilities are loaded
+validation afterwards). The weights of the best epoch are kept in memory by a small callback
+instead of reloading a saved checkpoint. About 30-40 min on a Colab T4. Without a GPU, saved probabilities are loaded
 if they exist; otherwise the section is skipped.
 ''')
 
@@ -509,7 +523,7 @@ RUN_FINETUNE = torch.cuda.is_available()
 if RUN_FINETUNE:
     from datasets import Dataset
     from transformers import (AutoTokenizer, AutoModelForSequenceClassification, DataCollatorWithPadding,
-                              Trainer, TrainingArguments, set_seed)
+                              Trainer, TrainerCallback, TrainingArguments, set_seed)
     set_seed(SEED)
     ftok = AutoTokenizer.from_pretrained("bert-base-uncased")
 
@@ -527,16 +541,30 @@ if RUN_FINETUNE:
         return {"macro_f1": macro(p.label_ids.astype(int), P),
                 "micro_f1": f1_score(p.label_ids.astype(int), P, average="micro", zero_division=0)}
 
+    class KeepBestEpoch(TrainerCallback):
+        """Copy the weights in memory whenever the validation macro F1 improves.
+        (Reloading a saved checkpoint with load_best_model_at_end prints a 'missing keys' warning with
+        the bert-base-uncased checkpoint and can leave the LayerNorm weights of the last epoch.)"""
+        def __init__(self):
+            self.best_f1, self.best_epoch, self.state = -1.0, None, None
+        def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
+            if metrics and metrics.get("eval_macro_f1", -1) > self.best_f1:
+                self.best_f1, self.best_epoch = metrics["eval_macro_f1"], state.epoch
+                self.state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+
+    keep_best = KeepBestEpoch()
     args = TrainingArguments(
         output_dir="ft_multilabel", num_train_epochs=3, learning_rate=2e-5,
         per_device_train_batch_size=16, per_device_eval_batch_size=64,
         warmup_steps=int(0.1 * 3 * np.ceil(len(ds_tr) / 16)), weight_decay=0.01,
-        eval_strategy="epoch", save_strategy="epoch", save_total_limit=1,
-        load_best_model_at_end=True, metric_for_best_model="macro_f1",
+        eval_strategy="epoch", save_strategy="no",
         fp16=True, seed=SEED, report_to="none", logging_steps=100)
     trainer = Trainer(model=model, args=args, train_dataset=ds_tr, eval_dataset=ds_va,
-                      data_collator=DataCollatorWithPadding(ftok), compute_metrics=compute_metrics)
+                      data_collator=DataCollatorWithPadding(ftok), compute_metrics=compute_metrics,
+                      callbacks=[keep_best])
     trainer.train()
+    trainer.model.load_state_dict(keep_best.state)   # restore the best epoch (by validation macro F1)
+    print(f"Best epoch: {keep_best.best_epoch:.0f} (validation macro F1 at threshold 0.5 = {keep_best.best_f1:.3f})")
     hist = pd.DataFrame([h for h in trainer.state.log_history if "eval_macro_f1" in h])
     hist.to_csv(os.path.join(RES_DIR, "finetune_history_multilabel.csv"), index=False)
     print(hist[["epoch", "eval_loss", "eval_macro_f1", "eval_micro_f1"]])
