@@ -598,7 +598,7 @@ stat(s, 8.5, 3.55, 4.3, f"{100 * ml_lr['test_top1_hit']:.0f}%",
 if ml_ft is not None:
     text(s, 8.5, 5.2, 4.3, 1.6,
          [[("Fine-tuned BERT: ", {"bold": True, "color": NAVY}),
-           (f"best subset accuracy ({ml_ft['test_subset_acc']:.2f}) and top-1 hit ({100 * ml_ft['test_top1_hit']:.0f}%), "
+           (f"best top-1 hit ({100 * ml_ft['test_top1_hit']:.0f}%), subset accuracy on par ({ml_ft['test_subset_acc']:.2f}), "
             f"but macro F1 only {ml_ft['test_macro_f1']:.2f}.", {})],
           [("Per-class thresholds ", {"bold": True, "color": NAVY}), ("overfit validation: no gain on test.", {})]],
          size=14)
@@ -608,7 +608,7 @@ notes(s, f"Treating the problem as multi-label pays off. With the same simple mo
          f"to {ml_lr['test_macro_f1']:.2f}, a significant difference, and the most probable category is correct for "
          f"{100 * ml_lr['test_top1_hit']:.0f}% of the projects. The ranking of the basic project holds: TF-IDF with logistic "
          "regression is still the best, significantly ahead of Word2Vec and frozen BERT. The fine-tuned BERT is the best on "
-         "subset accuracy and top-1 hit, so it does well on the large categories, but with only three epochs its macro F1 "
+         "top-1 hit and matches it on subset accuracy, so it does well on the large categories, but with only three epochs its macro F1 "
          "stays lower: the same pattern we saw in the basic project. Two more findings: per-class thresholds look better on "
          "validation but do not beat a single global threshold on test, so they overfit; and the MLP on sparse TF-IDF does "
          "not learn the small classes with this loss, a negative result we report as such.")

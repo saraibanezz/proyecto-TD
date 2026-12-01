@@ -413,7 +413,7 @@ Test results, sorted by validation macro F1 (the selection criterion):
 | LogReg + frozen BERT | per class | 0.491 | 0.480 | | 0.583 | 0.140 | 0.750 | 2.50 |
 | MLP + frozen BERT | per class | 0.488 | 0.475 | | 0.574 | 0.130 | 0.740 | 2.54 |
 | LogReg + Word2Vec | per class | 0.475 | 0.463 | | 0.570 | 0.147 | 0.760 | 2.33 |
-| Fine-tuned BERT | per class | 0.470 | 0.471 | | 0.639 | **0.231** | **0.822** | 2.26 |
+| Fine-tuned BERT | per class | 0.470 | 0.470 | | 0.636 | **0.222** | **0.821** | 2.31 |
 | MLP + TF-IDF | per class | 0.313 | 0.319 | | 0.514 | 0.102 | 0.662 | 2.85 |
 | *Single-label LogReg + TF-IDF (basic project)* | – | – | 0.377 | | 0.465 | 0.199 | 0.749 | 1.00 |
 | *Most frequent class* | – | – | 0.009 | | 0.136 | 0.038 | 0.219 | 1.00 |
@@ -424,7 +424,7 @@ is in `extension/results/results_multilabel.csv`.
 ![Multi-label model comparison](extension/figures/ml_model_comparison.png)
 
 **Paired bootstrap** (LogReg + TF-IDF with per-class thresholds vs…, difference in test macro F1):
-global thresholds −0.006 [−0.018, +0.005] (**not significant**); fine-tuned BERT +0.089 [+0.071, +0.108];
+global thresholds −0.006 [−0.018, +0.005] (**not significant**); fine-tuned BERT +0.090 [+0.071, +0.109];
 MLP + Word2Vec +0.081 [+0.064, +0.097]; LogReg + frozen BERT +0.080 [+0.064, +0.097]; and the
 single-label model of the basic project used as a one-label predictor +0.183 [+0.164, +0.202].
 All of them are significant except the threshold variant.
@@ -441,9 +441,9 @@ All of them are significant except the threshold variant.
 - **The ranking of the basic project holds.** TF-IDF + logistic regression is again the best
   configuration, with significant differences of about 0.08-0.10 over Word2Vec and frozen BERT, which
   are tied with each other.
-- **Fine-tuned BERT wins on the "easy" metrics but not on macro F1.** It has the best subset
-  accuracy (0.231) and top-1 hit (0.822) and ties on micro F1 (0.639), so it is the best on the large
-  categories. With only 3 epochs of BCE its probabilities for the small categories stay low (the
+- **Fine-tuned BERT wins on the "easy" metrics but not on macro F1.** It has the best top-1 hit
+  (0.821) and matches LogReg + TF-IDF on subset accuracy (0.222 vs 0.220) and micro F1 (0.636 vs
+  0.638), so it does well on the large categories. With only 3 epochs of BCE its probabilities for the small categories stay low (the
   global threshold chosen on validation is 0.15), and its macro F1 (0.47) is clearly below LogReg +
   TF-IDF. It is the same pattern as in the basic project: fine-tuning improves accuracy, not the small
   classes. Its validation macro F1 was still rising at epoch 3 (0.15 → 0.27 → 0.32 at threshold 0.5),

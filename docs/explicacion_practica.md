@@ -202,8 +202,8 @@ directamente el problema de la sección 8: la mitad de los "errores" eran otra �
 - Con el mismo modelo sencillo (regresión logística + TF-IDF), el F1 macro medido frente a todas las
   áreas del proyecto pasa de **0,38** (una etiqueta) a **0,57** (varias), y el área más probable es
   correcta en el **81 %** de los proyectos.
-- TF-IDF vuelve a ser la mejor representación. El BERT con fine-tuning acierta más a menudo el
-  conjunto exacto de áreas que cualquier otro modelo, pero falla más en las áreas pequeñas.
+- TF-IDF vuelve a ser la mejor representación. El BERT con fine-tuning es el que más veces pone
+  primero un área correcta (82 %), pero falla más en las áreas pequeñas.
 
 El cuaderno es [`extension/Extension_Multilabel.ipynb`](../extension/Extension_Multilabel.ipynb) y los
 detalles están en la sección 7 del README.

@@ -196,8 +196,8 @@ directly the problem we found in section 8: half of the "errors" were another co
 - With the same simple model (logistic regression + TF-IDF), the macro F1 measured against all the
   project's areas goes from **0.38** (one label) to **0.57** (several labels), and the most probable
   area is correct for **81 %** of the projects.
-- TF-IDF is again the best representation. The fine-tuned BERT gets the exact set of areas right more
-  often than any other model, but it is weaker on the small areas.
+- TF-IDF is again the best representation. The fine-tuned BERT puts a correct area first more often than
+  any other model (82 %), but it is weaker on the small areas.
 
 The notebook is [`extension/Extension_Multilabel.ipynb`](../extension/Extension_Multilabel.ipynb) and
 the details are in section 7 of the README.
